@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-Edition%202024-orange.svg)](Cargo.toml)
 
-Sensor pasivo de seguridad para redes industriales (OT/ICS) escrito en Rust seguro (edición 2024). Escucha tráfico desde un TAP óptico/cobre o puerto espejo (SPAN), rearma flujos TCP con memoria acotada, decodifica **Modbus/TCP** y **OPC UA**, construye inventario pasivo y líneas base por zona, detecta técnicas **MITRE ATT&CK for ICS**, evalúa zonas y conduits **IEC 62443-3-2** y exporta alertas **OCSF** a un SIEM.
+Sensor pasivo de seguridad para redes industriales (OT/ICS) escrito en Rust seguro (edición 2024). Escucha tráfico desde un TAP óptico/cobre o puerto espejo (SPAN), rearma flujos TCP con memoria acotada, decodifica **Modbus/TCP**, **OPC UA**, **Siemens S7comm**, **Rockwell EtherNet/IP (CIP)** y **BACnet/IP**, construye inventario pasivo con identificación de fabricante por OUI MAC, aprende líneas base por zona, correlaciona transacciones solicitud–respuesta, detecta técnicas **MITRE ATT&CK for ICS**, aplica zonas y conduits **IEC 62443-3-2**, exporta alertas **OCSF** (JSONL rotado + Syslog RFC 5424 con spool persistente en disco) e incluye una **consola de flota (`ot-fleet-server`)**.
 
 > **Principio inviolable:** Este sensor **nunca transmite** paquetes hacia la red monitoreada ni opera en línea (inline / IPS).
 
@@ -18,30 +18,32 @@ Sensor pasivo de seguridad para redes industriales (OT/ICS) escrito en Rust segu
 
 ---
 
-## Arquitectura del workspace
+## Arquitectura del workspace (11 crates)
 
 ```text
 crates/
-  capture/      # Frontera libpcap offline/live con contadores de descarte visibles (única crate con FFI)
-  flow/         # #![forbid(unsafe_code)] · L2/L3/L4 + tabla de flujos 5-tupla + rearmado TCP acotado
-  proto-modbus/ # #![forbid(unsafe_code)] · decoder zero-copy Modbus/TCP (100 % FCs públicos + excepciones)
-  proto-opcua/  # #![forbid(unsafe_code)] · decoder zero-copy OPC UA UACP + analizador de políticas + evals F4
-  events/       # #![forbid(unsafe_code)] · eventos normalizados + timestamps RFC 3339 UTC
-  detect/       # #![forbid(unsafe_code)] · inventario pasivo (OUI), línea base por zona, reglas YAML ATT&CK y OCSF
-  ops/          # #![forbid(unsafe_code)] · actualizaciones firmadas Ed25519 con rollback, flota, NTP y retención
-  iec62443/     # #![forbid(unsafe_code)] · zonas/conduits IEC 62443-3-2, mapeo 3-3, puntaje de riesgo y G1/G2/G3
-  cli/          # #![forbid(unsafe_code)] · binario `ot-monitor` + pipeline paralelo por shard de flujo
-config/         # Reglas YAML, registro aprobado de laboratorio, ventanas de cambio y modelo IEC 62443
-deploy/         # systemd endurecido (CAP_NET_RAW), Dockerfile musl, script NIC sin IP y chrony NTS
-docs/           # ADRs (401–404), benchmarks, triage diferencial, runbooks e informe OPC UA
-evals/          # Reporte versionado de precisión, recall y MTTD
-fuzz/           # Targets libFuzzer + arbitrary (`cargo-fuzz`) y corpus semilla
-tests/fixtures/ # Capturas .pcap deterministas (segmentación 2/3, multi-PDU, OOO/retransmisión, malformados)
+  capture/        # Frontera libpcap offline/live con contadores de descarte visibles (única crate con FFI)
+  flow/           # #![forbid(unsafe_code)] · L2 MAC/VLAN, IPv4/IPv6, TCP/UDP, DPI ligero y rearmado TCP acotado
+  proto-modbus/   # #![forbid(unsafe_code)] · decoder zero-copy Modbus/TCP (100 % FCs públicos + excepciones)
+  proto-opcua/    # #![forbid(unsafe_code)] · decoder zero-copy OPC UA UACP + analizador de políticas + evals F4
+  proto-ot-extra/ # #![forbid(unsafe_code)] · decoders zero-copy S7comm (TCP 102), EtherNet/IP CIP (TCP 44818), BACnet/IP (UDP 47808)
+  events/         # #![forbid(unsafe_code)] · esquema de eventos normalizados + timestamps RFC 3339 UTC
+  detect/         # #![forbid(unsafe_code)] · inventario pasivo (MAC OUI), línea base, correlator, dedup, reglas ATT&CK y OCSF
+  ops/            # #![forbid(unsafe_code)] · firmas Ed25519 + rollback, flota, chronyc NTP, SIEM rotado/Syslog + DiskSpool
+  iec62443/       # #![forbid(unsafe_code)] · zonas/conduits IEC 62443-3-2, mapeo 3-3, puntaje de riesgo y G1/G2/G3
+  fleet-server/   # #![forbid(unsafe_code)] · plano de control `axum` + dashboard web embebido de flota y riesgo
+  cli/            # #![forbid(unsafe_code)] · binario `ot-monitor` (modo raw paralelo y modo piloto multiprotocolo)
+config/           # Reglas YAML, registro aprobado de laboratorio, ventanas de cambio y modelo IEC 62443
+deploy/           # systemd endurecido (CAP_NET_RAW), Dockerfile musl, script NIC sin IP y chrony NTS
+docs/             # ADRs (401–404), benchmarks, triage diferencial, runbooks e informe OPC UA
+evals/            # Reporte versionado de precisión, recall y MTTD
+fuzz/             # Targets libFuzzer + arbitrary (`cargo-fuzz`) y corpus semilla
+tests/fixtures/   # Capturas .pcap deterministas (Modbus segmentado/OOO/malformados + piloto multiprotocolo)
 ```
 
 ---
 
-## Rendimiento medido (F2 · `criterion`)
+## Rendimiento medido (`criterion`)
 
 Detalles completos en [`docs/benchmarks.md`](docs/benchmarks.md).
 
@@ -53,7 +55,7 @@ Detalles completos en [`docs/benchmarks.md`](docs/benchmarks.md).
 | `tcp_reassembly/in_order_1000_segments` | **19.71 µs** | **50.73 M segs/s** |
 | `tcp_reassembly/out_of_order_pairs_1000_segments` | **68.84 µs** | **14.53 M segs/s** |
 
-## Evaluación de detección (F4 · Compuerta de CI)
+## Evaluación de detección (Compuerta de CI)
 
 Reporte completo en [`evals/REPORT.md`](evals/REPORT.md) y [`evals/latest_report.json`](evals/latest_report.json).
 Tasa de falsos positivos en 24 h de operación normal: **0 / día**.
@@ -71,23 +73,44 @@ Tasa de falsos positivos en 24 h de operación normal: **0 / día**.
 ## Uso rápido
 
 ```bash
-# Ejecutar toda la suite (unitarias, proptest, diferencial sawp-modbus, inventario, evals F4, ops F5, IEC 62443 F6)
+# 1. Ejecutar toda la suite (unitarias, proptest, sawp-modbus, evals F4, piloto E2E 5 protocolos, stress 100k segs, fleet API)
 cargo test --workspace
 
-# Verificar clippy estricto
+# 2. Verificar formato y clippy estricto
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Decodificar una captura pcap con 4 workers por shard de flujo
-cargo run -p ot-monitor -- --pcap tests/fixtures/modbus_split_2_segments.pcap --workers 4
+# 3. Modo piloto multiprotocolo (Modbus + OPC UA + S7comm + EtherNet/IP + BACnet/IP + MAC OUI + IEC 62443 + SIEM)
+cargo run -p ot-monitor -- \
+  --pcap tests/fixtures/pilot_multi_protocol.pcap \
+  --detect \
+  --registry config/registry_lab.yaml \
+  --rules config/rules/modbus_default.yaml \
+  --iec62443 config/iec62443_plant.yaml \
+  --alerts-out /tmp/g4-alerts.jsonl \
+  --inventory-out /tmp/g4-inventory.json
 
-# Captura pasiva en vivo sobre una interfaz sin IP (requiere CAP_NET_RAW)
+# 4. Modo shadow / calibración de primera semana (aprende línea base sin disparar alertas al SOC)
+cargo run -p ot-monitor -- \
+  --pcap tests/fixtures/pilot_multi_protocol.pcap \
+  --shadow \
+  --registry config/registry_lab.yaml \
+  --learn-baseline-out /tmp/cell-a-baseline.yaml
+
+# 5. Consola de flota y dashboard web embebido (http://127.0.0.1:8080)
+cargo run -p ot-fleet-server
+
+# 6. Captura pasiva en vivo sobre interfaz sin IP (Linux con CAP_NET_RAW)
 sudo ./deploy/scripts/setup-capture-nic.sh eth1
-ot-monitor --interface eth1 --sensor sensor-cell-a-01 --zone cell-a --workers 2
+ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
+  --registry /etc/ot-monitor/registry.yaml \
+  --signed-rules /etc/ot-monitor/rules.signed.json --verify-key <64-hex-ed25519-pubkey> \
+  --syslog-target 10.10.2.50:514 --syslog-tcp
 ```
 
 ---
 
-## Fases completadas
+## Roadmap completado
 
 - [x] **F0 (`v0.0-university`)**: Prototipo básico leyendo `.pcap` en puerto 502 (1 PDU por paquete).
 - [x] **F1 (`v0.1.0-f1`)**: ADRs 401–404, `#![forbid(unsafe_code)]`, parser Modbus/TCP zero-copy (100 % FCs públicos), rearmado TCP acotado, `proptest` y fixtures `.pcap`.
@@ -96,3 +119,4 @@ ot-monitor --interface eth1 --sensor sensor-cell-a-01 --zone cell-a --workers 2
 - [x] **F4 (`v0.4.0-f4`)**: Decoder zero-copy OPC UA binario (`HEL`/`ACK`/`OPN`/`MSG`/`CLO`), detección de `SecurityMode::None` / políticas obsoletas / cambio de certificado, 5 escenarios de ataque y compuerta de evaluación en CI.
 - [x] **F5 (`v0.5.0-f5`)**: systemd endurecido (`CAP_NET_RAW`), Dockerfile musl, script de NIC pasiva sin IP, actualizaciones firmadas Ed25519 con rollback automático, telemetría de flota + NTP autenticado, retención/borrado y runbooks.
 - [x] **F6 (`v1.0.0-f6`)**: Zonas y conduits IEC 62443-3-2 como código, mapeo IEC 62443-3-3, puntaje de riesgo por activo, contratos de integración con G1/G2/G3 e informe técnico ([`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md)).
+- [x] **v2.0 Pilot-Ready (`v2.0.0-pilot-ready`)**: Cableado completo del binario `ot-monitor` (5 protocolos OT: Modbus/TCP, OPC UA, S7comm, EtherNet/IP CIP, BACnet/IP), propagación real de MAC OUI + DPI ligero, correlator Modbus Request↔Response, deduplicación de alertas, modo shadow, `RotatedJsonlSink` + `SyslogSiemClient` con `DiskSpool`, `chronyc` tracking, `SIGINT`/`SIGTERM`, consola web `ot-fleet-server` (`axum`), prueba E2E multiprotocolo y stress test de 102,400 segmentos acotados.
