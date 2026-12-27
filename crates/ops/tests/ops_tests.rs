@@ -32,7 +32,10 @@ fn signed_update_verify_tamper_reject_and_rollback() {
     // Tampered payload fails digest verification
     let mut tampered = v1.clone();
     tampered.payload.push(b'!');
-    assert_eq!(verify_bundle(&vk, &tampered), Err(SigningError::DigestMismatch));
+    assert_eq!(
+        verify_bundle(&vk, &tampered),
+        Err(SigningError::DigestMismatch)
+    );
 
     // Exercise UpdateManager staged update + automatic rollback on failed health check
     let mut mgr = UpdateManager::new(vk, v1).unwrap();
@@ -46,7 +49,10 @@ fn signed_update_verify_tamper_reject_and_rollback() {
     let committed = mgr
         .apply_with_health_check(v2_bad, |candidate| candidate.payload != b"broken-config")
         .unwrap();
-    assert!(!committed, "failed health check must trigger automatic rollback");
+    assert!(
+        !committed,
+        "failed health check must trigger automatic rollback"
+    );
     assert_eq!(mgr.active().version, "1.0.0");
 
     // Successful update followed by explicit manual rollback
@@ -159,7 +165,10 @@ fn retention_policy_and_pilot_destruction_certificate() {
         store_raw_payloads: true,
         ..ok.clone()
     };
-    assert_eq!(bad_raw.validate(), Err(RetentionError::RawPayloadsProhibited));
+    assert_eq!(
+        bad_raw.validate(),
+        Err(RetentionError::RawPayloadsProhibited)
+    );
 
     let bad_enc = RetentionPolicy {
         encrypt_at_rest: false,

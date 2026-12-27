@@ -108,10 +108,7 @@ pub struct UpdateManager {
 }
 
 impl UpdateManager {
-    pub fn new(
-        verifying_key: VerifyingKey,
-        initial: SignedBundle,
-    ) -> Result<Self, SigningError> {
+    pub fn new(verifying_key: VerifyingKey, initial: SignedBundle) -> Result<Self, SigningError> {
         verify_bundle(&verifying_key, &initial)?;
         Ok(Self {
             verifying_key,
@@ -153,7 +150,10 @@ impl UpdateManager {
 
     /// Explicitly roll back to the previous verified bundle.
     pub fn rollback(&mut self) -> Result<&SignedBundle, SigningError> {
-        let prev = self.previous.take().ok_or(SigningError::NoPreviousVersion)?;
+        let prev = self
+            .previous
+            .take()
+            .ok_or(SigningError::NoPreviousVersion)?;
         verify_bundle(&self.verifying_key, &prev)?;
         self.active = prev;
         Ok(&self.active)

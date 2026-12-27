@@ -225,7 +225,10 @@ mod tests {
 
     #[test]
     fn timestamp_formats_epoch_and_known_date() {
-        assert_eq!(Timestamp::new(0, 0).to_rfc3339(), "1970-01-01T00:00:00.000000Z");
+        assert_eq!(
+            Timestamp::new(0, 0).to_rfc3339(),
+            "1970-01-01T00:00:00.000000Z"
+        );
         // 2023-11-14T22:13:20.123456Z == 1700000000
         assert_eq!(
             Timestamp::from_secs_micros(1_700_000_000, 123_456).to_rfc3339(),

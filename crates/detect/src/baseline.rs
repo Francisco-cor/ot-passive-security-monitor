@@ -88,10 +88,7 @@ impl BaselineLearner {
         if ev.zone != self.zone || ev.ts.secs > self.learning_end_secs || ev.malformed.is_some() {
             return false;
         }
-        let acc = self
-            .pairs
-            .entry((ev.src.ip(), ev.dst.ip()))
-            .or_default();
+        let acc = self.pairs.entry((ev.src.ip(), ev.dst.ip())).or_default();
         if let Some(fc) = ev.function_code
             && ev.exception.is_none()
         {
@@ -110,7 +107,11 @@ impl BaselineLearner {
     }
 
     /// Freeze learned behavior into a versioned `ZoneBaseline` with headroom multiplier (e.g. `2`).
-    pub fn finalize(self, version: impl Into<String>, rate_headroom_multiplier: u64) -> ZoneBaseline {
+    pub fn finalize(
+        self,
+        version: impl Into<String>,
+        rate_headroom_multiplier: u64,
+    ) -> ZoneBaseline {
         let mult = rate_headroom_multiplier.max(1);
         let pairs = self
             .pairs
@@ -172,7 +173,12 @@ impl ChangeWindowCalendar {
         serde_yaml_ng::from_str(yaml)
     }
 
-    pub fn active_window_for(&self, zone: &str, src_ip: IpAddr, ts_secs: i64) -> Option<&ChangeWindow> {
+    pub fn active_window_for(
+        &self,
+        zone: &str,
+        src_ip: IpAddr,
+        ts_secs: i64,
+    ) -> Option<&ChangeWindow> {
         self.windows.iter().find(|w| {
             w.zone == zone
                 && ts_secs >= w.start_secs

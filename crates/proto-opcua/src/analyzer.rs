@@ -203,10 +203,7 @@ impl OpcUaAnalyzer {
                 encrypted,
                 ..
             } => {
-                if let Some(st) = self
-                    .channels
-                    .get_mut(&(src_ip, dst_ip, *secure_channel_id))
-                {
+                if let Some(st) = self.channels.get_mut(&(src_ip, dst_ip, *secure_channel_id)) {
                     st.total_messages += 1;
                     if *encrypted {
                         st.encrypted_messages += 1;

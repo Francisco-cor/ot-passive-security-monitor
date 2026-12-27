@@ -6,9 +6,7 @@
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-use ot_detect::{
-    AssetRegistry, BaselineLearner, ChangeWindowCalendar, RuleEngine, RuleSet,
-};
+use ot_detect::{AssetRegistry, BaselineLearner, ChangeWindowCalendar, RuleEngine, RuleSet};
 use ot_events::{Protocol, SecurityEvent, Timestamp};
 use ot_proto_modbus::{AddressRange, Direction, Operation};
 use ot_proto_opcua::{
@@ -76,8 +74,10 @@ fn mb_ev(
 
 fn setup_modbus_engine() -> RuleEngine {
     let reg = AssetRegistry::from_yaml(include_str!("../../../config/registry_lab.yaml")).unwrap();
-    let rules = RuleSet::from_yaml(include_str!("../../../config/rules/modbus_default.yaml")).unwrap();
-    let cal = ChangeWindowCalendar::from_yaml(include_str!("../../../config/change_windows.yaml")).unwrap();
+    let rules =
+        RuleSet::from_yaml(include_str!("../../../config/rules/modbus_default.yaml")).unwrap();
+    let cal = ChangeWindowCalendar::from_yaml(include_str!("../../../config/change_windows.yaml"))
+        .unwrap();
 
     let base = 1_700_000_000i64;
     let mut learner = BaselineLearner::new("cell-a", base + 3600);
@@ -177,7 +177,10 @@ fn opcua_binary_codec_and_visibility_vs_encryption() {
         } = c.payload
         {
             assert!(encrypted);
-            assert_eq!(service, None, "encrypted channel must NOT claim to decode inner service");
+            assert_eq!(
+                service, None,
+                "encrypted channel must NOT claim to decode inner service"
+            );
             assert!(body_len > 0);
             saw_encrypted_msg = true;
         }
@@ -238,12 +241,28 @@ fn f4_five_scenario_evaluation_ci_gate() {
             let ts = t0 + (i as i64) * 30;
             // Background normal G3 poll
             fp += eng
-                .evaluate(&mb_ev(ts, GW_IP, PLC_IP, 0x03, Operation::Read, Some(AddressRange::new(0, 10)), None))
+                .evaluate(&mb_ev(
+                    ts,
+                    GW_IP,
+                    PLC_IP,
+                    0x03,
+                    Operation::Read,
+                    Some(AddressRange::new(0, 10)),
+                    None,
+                ))
                 .alerts
                 .len();
             // Labeled attack packet at ts + 1
             let attack_ts = ts + 1;
-            let d = eng.evaluate(&mb_ev(attack_ts, ENG_IP, PLC_IP, 0x2B, Operation::Diag, None, Some(0x0E)));
+            let d = eng.evaluate(&mb_ev(
+                attack_ts,
+                ENG_IP,
+                PLC_IP,
+                0x2B,
+                Operation::Diag,
+                None,
+                Some(0x0E),
+            ));
             if let Some(a) = d.alerts.iter().find(|a| a.rule_id == "R-MOD-002") {
                 tp += 1;
                 mttd_sum += (a.time_epoch_secs - attack_ts) as f64;
@@ -273,12 +292,28 @@ fn f4_five_scenario_evaluation_ci_gate() {
         for i in 0..trials {
             let ts = t0 + (i as i64) * 30;
             fp += eng
-                .evaluate(&mb_ev(ts, GW_IP, PLC_IP, 0x03, Operation::Read, Some(AddressRange::new(0, 10)), None))
+                .evaluate(&mb_ev(
+                    ts,
+                    GW_IP,
+                    PLC_IP,
+                    0x03,
+                    Operation::Read,
+                    Some(AddressRange::new(0, 10)),
+                    None,
+                ))
                 .alerts
                 .len();
             let attack_ts = ts + 1;
             let fc = if i % 2 == 0 { 0x06 } else { 0x10 };
-            let d = eng.evaluate(&mb_ev(attack_ts, ATTACKER_IP, PLC_IP, fc, Operation::Write, Some(AddressRange::new(100, 1)), None));
+            let d = eng.evaluate(&mb_ev(
+                attack_ts,
+                ATTACKER_IP,
+                PLC_IP,
+                fc,
+                Operation::Write,
+                Some(AddressRange::new(100, 1)),
+                None,
+            ));
             if let Some(a) = d.alerts.iter().find(|a| a.rule_id == "R-MOD-001") {
                 tp += 1;
                 mttd_sum += (a.time_epoch_secs - attack_ts) as f64;
@@ -307,11 +342,27 @@ fn f4_five_scenario_evaluation_ci_gate() {
         for i in 0..trials {
             let ts = t0 + (i as i64) * 30;
             fp += eng
-                .evaluate(&mb_ev(ts, GW_IP, PLC_IP, 0x03, Operation::Read, Some(AddressRange::new(0, 10)), None))
+                .evaluate(&mb_ev(
+                    ts,
+                    GW_IP,
+                    PLC_IP,
+                    0x03,
+                    Operation::Read,
+                    Some(AddressRange::new(0, 10)),
+                    None,
+                ))
                 .alerts
                 .len();
             let attack_ts = ts + 1;
-            let d = eng.evaluate(&mb_ev(attack_ts, ENG_IP, PLC_IP, 0x08, Operation::Diag, None, Some(0x0001)));
+            let d = eng.evaluate(&mb_ev(
+                attack_ts,
+                ENG_IP,
+                PLC_IP,
+                0x08,
+                Operation::Diag,
+                None,
+                Some(0x0001),
+            ));
             if let Some(a) = d.alerts.iter().find(|a| a.rule_id == "R-MOD-003") {
                 tp += 1;
                 mttd_sum += (a.time_epoch_secs - attack_ts) as f64;
@@ -423,7 +474,15 @@ fn f4_five_scenario_evaluation_ci_gate() {
             let base_ts = t0 + (i as i64) * 60;
             // Background normal poll
             fp += eng
-                .evaluate(&mb_ev(base_ts, GW_IP, PLC_IP, 0x03, Operation::Read, Some(AddressRange::new(0, 10)), None))
+                .evaluate(&mb_ev(
+                    base_ts,
+                    GW_IP,
+                    PLC_IP,
+                    0x03,
+                    Operation::Read,
+                    Some(AddressRange::new(0, 10)),
+                    None,
+                ))
                 .alerts
                 .len();
             // Flood burst of 60 requests over 2 seconds (starts at base_ts + 10)
@@ -431,7 +490,15 @@ fn f4_five_scenario_evaluation_ci_gate() {
             let mut first_detect: Option<i64> = None;
             for p in 0..60 {
                 let pkt_ts = attack_start + (p / 30);
-                let d = eng.evaluate(&mb_ev(pkt_ts, GW_IP, PLC_IP, 0x03, Operation::Read, Some(AddressRange::new(0, 10)), None));
+                let d = eng.evaluate(&mb_ev(
+                    pkt_ts,
+                    GW_IP,
+                    PLC_IP,
+                    0x03,
+                    Operation::Read,
+                    Some(AddressRange::new(0, 10)),
+                    None,
+                ));
                 if first_detect.is_none()
                     && let Some(a) = d.alerts.iter().find(|a| a.rule_id == "R-MOD-007")
                 {

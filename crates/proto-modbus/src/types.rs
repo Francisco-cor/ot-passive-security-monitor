@@ -168,17 +168,43 @@ impl<'a> ModbusPdu<'a> {
     /// Primary address range referenced by this PDU, if present.
     pub fn address_range(&self) -> Option<AddressRange> {
         match &self.body {
-            PduBody::ReadCoilsRequest { start_addr, quantity }
-            | PduBody::ReadDiscreteInputsRequest { start_addr, quantity }
-            | PduBody::ReadHoldingRegistersRequest { start_addr, quantity }
-            | PduBody::ReadInputRegistersRequest { start_addr, quantity }
-            | PduBody::WriteMultipleCoilsRequest { start_addr, quantity, .. }
-            | PduBody::WriteMultipleCoilsResponse { start_addr, quantity }
-            | PduBody::WriteMultipleRegistersRequest { start_addr, quantity, .. }
-            | PduBody::WriteMultipleRegistersResponse { start_addr, quantity } => {
-                Some(AddressRange::new(*start_addr, *quantity))
+            PduBody::ReadCoilsRequest {
+                start_addr,
+                quantity,
             }
-            PduBody::WriteSingleCoil { output_addr, .. } => Some(AddressRange::new(*output_addr, 1)),
+            | PduBody::ReadDiscreteInputsRequest {
+                start_addr,
+                quantity,
+            }
+            | PduBody::ReadHoldingRegistersRequest {
+                start_addr,
+                quantity,
+            }
+            | PduBody::ReadInputRegistersRequest {
+                start_addr,
+                quantity,
+            }
+            | PduBody::WriteMultipleCoilsRequest {
+                start_addr,
+                quantity,
+                ..
+            }
+            | PduBody::WriteMultipleCoilsResponse {
+                start_addr,
+                quantity,
+            }
+            | PduBody::WriteMultipleRegistersRequest {
+                start_addr,
+                quantity,
+                ..
+            }
+            | PduBody::WriteMultipleRegistersResponse {
+                start_addr,
+                quantity,
+            } => Some(AddressRange::new(*start_addr, *quantity)),
+            PduBody::WriteSingleCoil { output_addr, .. } => {
+                Some(AddressRange::new(*output_addr, 1))
+            }
             PduBody::WriteSingleRegister { register_addr, .. } => {
                 Some(AddressRange::new(*register_addr, 1))
             }
@@ -440,14 +466,18 @@ pub enum MalformedReason {
         actual: usize,
     },
 
-    #[error("byte_count mismatch for FC 0x{function_code:02X}: declared {declared}, payload has {actual} bytes")]
+    #[error(
+        "byte_count mismatch for FC 0x{function_code:02X}: declared {declared}, payload has {actual} bytes"
+    )]
     ByteCountMismatch {
         function_code: u8,
         declared: usize,
         actual: usize,
     },
 
-    #[error("value out of range for FC 0x{function_code:02X} field '{field}': got {value} (expected {expected})")]
+    #[error(
+        "value out of range for FC 0x{function_code:02X} field '{field}': got {value} (expected {expected})"
+    )]
     ValueOutOfRange {
         function_code: u8,
         field: Cow<'static, str>,

@@ -297,7 +297,10 @@ fn fc14_read_file_record_req_and_resp() {
     let req_bytes = build_mbap(20, 1, &req_pdu);
     let req = parse_frame(&req_bytes, Direction::Request).unwrap();
     assert_eq!(req.pdu.operation(), Operation::Read);
-    assert!(matches!(req.pdu.body, PduBody::ReadFileRecordRequest { .. }));
+    assert!(matches!(
+        req.pdu.body,
+        PduBody::ReadFileRecordRequest { .. }
+    ));
 
     let resp_pdu = [
         0x14, 0x0C, 0x05, 0x06, 0x0D, 0xFE, 0x00, 0x20, 0x05, 0x06, 0x33, 0xCD, 0x00, 0x40,
@@ -461,7 +464,12 @@ fn exception_responses_and_user_defined() {
     let ud_bytes = build_mbap(100, 1, &[65, 0x01, 0x02]);
     let ud = parse_frame(&ud_bytes, Direction::Request).unwrap();
     assert_eq!(ud.pdu.operation(), Operation::Other);
-    assert_eq!(ud.pdu.body, PduBody::UserDefined { data: &[0x01, 0x02] });
+    assert_eq!(
+        ud.pdu.body,
+        PduBody::UserDefined {
+            data: &[0x01, 0x02]
+        }
+    );
 }
 
 #[test]

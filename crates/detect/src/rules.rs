@@ -26,10 +26,7 @@ pub enum RuleCondition {
     /// Peer IP never observed in the zone baseline communicating with a PLC.
     NewPeerForPlc,
     /// High request volume / flood towards a destination PLC within a sliding window.
-    AnomalousVolume {
-        threshold: usize,
-        window_secs: i64,
-    },
+    AnomalousVolume { threshold: usize, window_secs: i64 },
     /// Any malformed protocol frame or TCP stream anomaly (ADR-404).
     MalformedTraffic,
     /// Any write originating from a host whose approved role is `ReadOnlyGateway` (G3 cross-check).
@@ -193,7 +190,8 @@ impl RuleSet {
                 },
                 DetectionRule {
                     id: "R-G3-001".to_owned(),
-                    title: "Write command originated from read-only IIoT gateway (G3 violation)".to_owned(),
+                    title: "Write command originated from read-only IIoT gateway (G3 violation)"
+                        .to_owned(),
                     severity: Severity::Critical,
                     enabled: true,
                     attacks: vec![AttackMapping {
@@ -235,10 +233,7 @@ impl RuleEngine {
         baselines: Vec<ZoneBaseline>,
         calendar: ChangeWindowCalendar,
     ) -> Self {
-        let baselines = baselines
-            .into_iter()
-            .map(|b| (b.zone.clone(), b))
-            .collect();
+        let baselines = baselines.into_iter().map(|b| (b.zone.clone(), b)).collect();
         Self {
             rules,
             registry,
@@ -344,8 +339,9 @@ impl RuleEngine {
                         // Only apply change-window policy to authorized engineering stations
                         // (unauthorized hosts are already caught by WriteFromNonEngineering).
                         if role == Some(AssetRole::EngineeringStation) {
-                            if let Some(win) =
-                                self.calendar.active_window_for(&ev.zone, src_ip, ev.ts.secs)
+                            if let Some(win) = self
+                                .calendar
+                                .active_window_for(&ev.zone, src_ip, ev.ts.secs)
                             {
                                 decision.suppressions.push(SuppressionRecord {
                                     ts_secs: ev.ts.secs,

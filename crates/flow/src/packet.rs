@@ -63,7 +63,10 @@ pub fn parse_tcp_packet(linktype: i32, data: &[u8]) -> Result<Option<TcpSegment<
         DLT_LINUX_SLL => parse_linux_sll(data)?,
         DLT_LINUX_SLL2 => parse_linux_sll2(data)?,
         DLT_RAW => {
-            let version = data.first().ok_or(PacketError::Truncated { layer: "raw_ip" })? >> 4;
+            let version = data
+                .first()
+                .ok_or(PacketError::Truncated { layer: "raw_ip" })?
+                >> 4;
             match version {
                 4 => (0x0800, data),
                 6 => (0x86DD, data),
@@ -72,7 +75,9 @@ pub fn parse_tcp_packet(linktype: i32, data: &[u8]) -> Result<Option<TcpSegment<
         }
         DLT_NULL => {
             if data.len() < 4 {
-                return Err(PacketError::Truncated { layer: "null_loopback" });
+                return Err(PacketError::Truncated {
+                    layer: "null_loopback",
+                });
             }
             let family = u32::from_ne_bytes([data[0], data[1], data[2], data[3]]);
             match family {
@@ -122,7 +127,9 @@ fn parse_linux_sll(data: &[u8]) -> Result<(u16, &[u8]), PacketError> {
 
 fn parse_linux_sll2(data: &[u8]) -> Result<(u16, &[u8]), PacketError> {
     if data.len() < 20 {
-        return Err(PacketError::Truncated { layer: "linux_sll2" });
+        return Err(PacketError::Truncated {
+            layer: "linux_sll2",
+        });
     }
     let ethertype = u16::from_be_bytes([data[0], data[1]]);
     Ok((ethertype, &data[20..]))
@@ -141,7 +148,9 @@ fn parse_ipv4_tcp(ip: &[u8]) -> Result<Option<TcpSegment<'_>>, PacketError> {
     }
     let total_len = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
     if total_len < ihl {
-        return Err(PacketError::Truncated { layer: "ipv4_total_len" });
+        return Err(PacketError::Truncated {
+            layer: "ipv4_total_len",
+        });
     }
     // Check IPv4 fragmentation flags (MF bit or non-zero fragment offset)
     let frag_field = u16::from_be_bytes([ip[6], ip[7]]);

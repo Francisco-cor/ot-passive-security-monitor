@@ -28,49 +28,105 @@ fn sawp_dir(d: OtDir) -> SawpDir {
 #[test]
 fn differential_all_public_fcs_match_sawp_modbus() {
     let corpus: Vec<(OtDir, Vec<u8>)> = vec![
-        (OtDir::Request, build_mbap(1, 1, &[0x01, 0x00, 0x13, 0x00, 0x13])),
-        (OtDir::Response, build_mbap(1, 1, &[0x01, 0x03, 0xCD, 0x6B, 0x05])),
-        (OtDir::Request, build_mbap(2, 1, &[0x02, 0x00, 0xC4, 0x00, 0x16])),
-        (OtDir::Response, build_mbap(2, 1, &[0x02, 0x03, 0xAC, 0xDB, 0x35])),
-        (OtDir::Request, build_mbap(3, 1, &[0x03, 0x00, 0x6B, 0x00, 0x03])),
+        (
+            OtDir::Request,
+            build_mbap(1, 1, &[0x01, 0x00, 0x13, 0x00, 0x13]),
+        ),
+        (
+            OtDir::Response,
+            build_mbap(1, 1, &[0x01, 0x03, 0xCD, 0x6B, 0x05]),
+        ),
+        (
+            OtDir::Request,
+            build_mbap(2, 1, &[0x02, 0x00, 0xC4, 0x00, 0x16]),
+        ),
+        (
+            OtDir::Response,
+            build_mbap(2, 1, &[0x02, 0x03, 0xAC, 0xDB, 0x35]),
+        ),
+        (
+            OtDir::Request,
+            build_mbap(3, 1, &[0x03, 0x00, 0x6B, 0x00, 0x03]),
+        ),
         (
             OtDir::Response,
             build_mbap(3, 1, &[0x03, 0x06, 0x02, 0x2B, 0x00, 0x00, 0x00, 0x64]),
         ),
-        (OtDir::Request, build_mbap(4, 1, &[0x04, 0x00, 0x08, 0x00, 0x01])),
+        (
+            OtDir::Request,
+            build_mbap(4, 1, &[0x04, 0x00, 0x08, 0x00, 0x01]),
+        ),
         (OtDir::Response, build_mbap(4, 1, &[0x04, 0x02, 0x00, 0x0A])),
-        (OtDir::Request, build_mbap(5, 1, &[0x05, 0x00, 0xAC, 0xFF, 0x00])),
-        (OtDir::Response, build_mbap(5, 1, &[0x05, 0x00, 0xAC, 0x00, 0x00])),
-        (OtDir::Request, build_mbap(6, 1, &[0x06, 0x00, 0x01, 0x00, 0x03])),
-        (OtDir::Response, build_mbap(6, 1, &[0x06, 0x00, 0x01, 0x00, 0x03])),
+        (
+            OtDir::Request,
+            build_mbap(5, 1, &[0x05, 0x00, 0xAC, 0xFF, 0x00]),
+        ),
+        (
+            OtDir::Response,
+            build_mbap(5, 1, &[0x05, 0x00, 0xAC, 0x00, 0x00]),
+        ),
+        (
+            OtDir::Request,
+            build_mbap(6, 1, &[0x06, 0x00, 0x01, 0x00, 0x03]),
+        ),
+        (
+            OtDir::Response,
+            build_mbap(6, 1, &[0x06, 0x00, 0x01, 0x00, 0x03]),
+        ),
         (OtDir::Request, build_mbap(7, 1, &[0x07])),
         (OtDir::Response, build_mbap(7, 1, &[0x07, 0x6D])),
-        (OtDir::Request, build_mbap(8, 1, &[0x08, 0x00, 0x01, 0xFF, 0x00])),
+        (
+            OtDir::Request,
+            build_mbap(8, 1, &[0x08, 0x00, 0x01, 0xFF, 0x00]),
+        ),
         (OtDir::Request, build_mbap(11, 1, &[0x0B])),
-        (OtDir::Response, build_mbap(11, 1, &[0x0B, 0xFF, 0xFF, 0x01, 0x08])),
+        (
+            OtDir::Response,
+            build_mbap(11, 1, &[0x0B, 0xFF, 0xFF, 0x01, 0x08]),
+        ),
         (OtDir::Request, build_mbap(12, 1, &[0x0C])),
         (
             OtDir::Response,
-            build_mbap(12, 1, &[0x0C, 0x08, 0x00, 0x00, 0x01, 0x08, 0x01, 0x21, 0x20, 0x00]),
+            build_mbap(
+                12,
+                1,
+                &[0x0C, 0x08, 0x00, 0x00, 0x01, 0x08, 0x01, 0x21, 0x20, 0x00],
+            ),
         ),
         (
             OtDir::Request,
             build_mbap(15, 1, &[0x0F, 0x00, 0x13, 0x00, 0x0A, 0x02, 0xCD, 0x01]),
         ),
-        (OtDir::Response, build_mbap(15, 1, &[0x0F, 0x00, 0x13, 0x00, 0x0A])),
+        (
+            OtDir::Response,
+            build_mbap(15, 1, &[0x0F, 0x00, 0x13, 0x00, 0x0A]),
+        ),
         (
             OtDir::Request,
-            build_mbap(16, 1, &[0x10, 0x00, 0x01, 0x00, 0x02, 0x04, 0x00, 0x0A, 0x01, 0x02]),
+            build_mbap(
+                16,
+                1,
+                &[0x10, 0x00, 0x01, 0x00, 0x02, 0x04, 0x00, 0x0A, 0x01, 0x02],
+            ),
         ),
-        (OtDir::Response, build_mbap(16, 1, &[0x10, 0x00, 0x01, 0x00, 0x02])),
+        (
+            OtDir::Response,
+            build_mbap(16, 1, &[0x10, 0x00, 0x01, 0x00, 0x02]),
+        ),
         (OtDir::Request, build_mbap(17, 1, &[0x11])),
-        (OtDir::Response, build_mbap(17, 1, &[0x11, 0x04, 0x01, 0xFF, 0x4F, 0x54])),
+        (
+            OtDir::Response,
+            build_mbap(17, 1, &[0x11, 0x04, 0x01, 0xFF, 0x4F, 0x54]),
+        ),
         (
             OtDir::Request,
             build_mbap(
                 20,
                 1,
-                &[0x14, 0x0E, 0x06, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x06, 0x00, 0x03, 0x00, 0x09, 0x00, 0x02],
+                &[
+                    0x14, 0x0E, 0x06, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x06, 0x00, 0x03, 0x00,
+                    0x09, 0x00, 0x02,
+                ],
             ),
         ),
         (
@@ -78,7 +134,10 @@ fn differential_all_public_fcs_match_sawp_modbus() {
             build_mbap(
                 20,
                 1,
-                &[0x14, 0x0C, 0x05, 0x06, 0x0D, 0xFE, 0x00, 0x20, 0x05, 0x06, 0x33, 0xCD, 0x00, 0x40],
+                &[
+                    0x14, 0x0C, 0x05, 0x06, 0x0D, 0xFE, 0x00, 0x20, 0x05, 0x06, 0x33, 0xCD, 0x00,
+                    0x40,
+                ],
             ),
         ),
         (
@@ -86,23 +145,39 @@ fn differential_all_public_fcs_match_sawp_modbus() {
             build_mbap(
                 21,
                 1,
-                &[0x15, 0x0D, 0x06, 0x00, 0x04, 0x00, 0x07, 0x00, 0x03, 0x06, 0xAF, 0x04, 0xBE, 0x10, 0x0D],
+                &[
+                    0x15, 0x0D, 0x06, 0x00, 0x04, 0x00, 0x07, 0x00, 0x03, 0x06, 0xAF, 0x04, 0xBE,
+                    0x10, 0x0D,
+                ],
             ),
         ),
-        (OtDir::Request, build_mbap(22, 1, &[0x16, 0x00, 0x04, 0x00, 0xF2, 0x00, 0x25])),
+        (
+            OtDir::Request,
+            build_mbap(22, 1, &[0x16, 0x00, 0x04, 0x00, 0xF2, 0x00, 0x25]),
+        ),
         (
             OtDir::Request,
             build_mbap(
                 23,
                 1,
-                &[0x17, 0x00, 0x03, 0x00, 0x06, 0x00, 0x0E, 0x00, 0x03, 0x06, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF],
+                &[
+                    0x17, 0x00, 0x03, 0x00, 0x06, 0x00, 0x0E, 0x00, 0x03, 0x06, 0x00, 0xFF, 0x00,
+                    0xFF, 0x00, 0xFF,
+                ],
             ),
         ),
-        (OtDir::Response, build_mbap(23, 1, &[0x17, 0x04, 0x00, 0xFE, 0x0A, 0xCD])),
+        (
+            OtDir::Response,
+            build_mbap(23, 1, &[0x17, 0x04, 0x00, 0xFE, 0x0A, 0xCD]),
+        ),
         (OtDir::Request, build_mbap(24, 1, &[0x18, 0x04, 0xDE])),
         (
             OtDir::Response,
-            build_mbap(24, 1, &[0x18, 0x00, 0x06, 0x00, 0x02, 0x01, 0xB8, 0x12, 0x84]),
+            build_mbap(
+                24,
+                1,
+                &[0x18, 0x00, 0x06, 0x00, 0x02, 0x01, 0xB8, 0x12, 0x84],
+            ),
         ),
         (OtDir::Request, build_mbap(43, 1, &[0x2B, 0x0E, 0x01, 0x00])),
         (OtDir::Response, build_mbap(99, 1, &[0x83, 0x02])),
@@ -123,10 +198,22 @@ fn differential_all_public_fcs_match_sawp_modbus() {
         });
 
         assert!(rem.is_empty(), "sawp-modbus left unparsed bytes on #{idx}");
-        assert_eq!(ours.mbap.transaction_id, sawp_msg.transaction_id, "tx_id mismatch on #{idx}");
-        assert_eq!(ours.mbap.protocol_id, sawp_msg.protocol_id, "proto_id mismatch on #{idx}");
-        assert_eq!(ours.mbap.length, sawp_msg.length, "length mismatch on #{idx}");
-        assert_eq!(ours.mbap.unit_id, sawp_msg.unit_id, "unit_id mismatch on #{idx}");
+        assert_eq!(
+            ours.mbap.transaction_id, sawp_msg.transaction_id,
+            "tx_id mismatch on #{idx}"
+        );
+        assert_eq!(
+            ours.mbap.protocol_id, sawp_msg.protocol_id,
+            "proto_id mismatch on #{idx}"
+        );
+        assert_eq!(
+            ours.mbap.length, sawp_msg.length,
+            "length mismatch on #{idx}"
+        );
+        assert_eq!(
+            ours.mbap.unit_id, sawp_msg.unit_id,
+            "unit_id mismatch on #{idx}"
+        );
         assert_eq!(
             ours.pdu.function_code, sawp_msg.function.raw,
             "function_code mismatch on #{idx}"
@@ -144,7 +231,9 @@ fn differential_malformed_frames_flagged_by_both_parsers() {
     let sawp_parser = SawpModbus::default();
 
     // 1. Invalid protocol_id (0x0007 != 0x0000)
-    let bad_proto = [0x00, 0x01, 0x00, 0x07, 0x00, 0x06, 0x01, 0x03, 0x00, 0x00, 0x00, 0x01];
+    let bad_proto = [
+        0x00, 0x01, 0x00, 0x07, 0x00, 0x06, 0x01, 0x03, 0x00, 0x00, 0x00, 0x01,
+    ];
     assert!(parse_frame(&bad_proto, OtDir::Request).is_err());
     let sawp_res = sawp_parser.parse(&bad_proto, SawpDir::ToServer);
     assert!(

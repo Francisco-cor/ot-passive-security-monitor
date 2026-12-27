@@ -35,16 +35,26 @@ fn sharded_parallel_pipeline_matches_single_threaded_output() {
         };
 
         let mut single_events = Vec::new();
-        let s1 = process_pcap(fixture_path(fixture), &single_cfg, |e| single_events.push(e))
-            .unwrap();
+        let s1 = process_pcap(fixture_path(fixture), &single_cfg, |e| {
+            single_events.push(e)
+        })
+        .unwrap();
 
         let mut multi_events = Vec::new();
-        let s4 =
-            process_pcap(fixture_path(fixture), &multi_cfg, |e| multi_events.push(e)).unwrap();
+        let s4 = process_pcap(fixture_path(fixture), &multi_cfg, |e| multi_events.push(e)).unwrap();
 
-        assert_eq!(s1.events_emitted, s4.events_emitted, "count mismatch on {fixture}");
-        assert_eq!(s1.malformed_events, s4.malformed_events, "malformed mismatch on {fixture}");
+        assert_eq!(
+            s1.events_emitted, s4.events_emitted,
+            "count mismatch on {fixture}"
+        );
+        assert_eq!(
+            s1.malformed_events, s4.malformed_events,
+            "malformed mismatch on {fixture}"
+        );
         assert_eq!(s4.app_dropped_packets, 0, "unexpected drops on {fixture}");
-        assert_eq!(single_events, multi_events, "event order/content mismatch on {fixture}");
+        assert_eq!(
+            single_events, multi_events,
+            "event order/content mismatch on {fixture}"
+        );
     }
 }

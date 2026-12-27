@@ -119,7 +119,10 @@ impl OcsfAlert {
     pub fn to_syslog_rfc5424(&self) -> String {
         let pri = self.severity.syslog_pri();
         let json = self.to_json_line().unwrap_or_else(|_| "{}".to_owned());
-        format!("<{pri}>1 {} {} ot-monitor - {} - {json}", self.time, self.sensor, self.rule_id)
+        format!(
+            "<{pri}>1 {} {} ot-monitor - {} - {json}",
+            self.time, self.sensor, self.rule_id
+        )
     }
 }
 

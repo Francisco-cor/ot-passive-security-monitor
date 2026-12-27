@@ -207,11 +207,12 @@ impl PassiveInventory {
             asset.function_codes.insert(fc);
         }
         if let Some(range) = ev.address_range {
-            let end = range
-                .start
-                .saturating_add(range.count)
-                .saturating_sub(1);
-            asset.min_register = Some(asset.min_register.map_or(range.start, |m| m.min(range.start)));
+            let end = range.start.saturating_add(range.count).saturating_sub(1);
+            asset.min_register = Some(
+                asset
+                    .min_register
+                    .map_or(range.start, |m| m.min(range.start)),
+            );
             asset.max_register = Some(asset.max_register.map_or(end, |m| m.max(end)));
         }
     }
@@ -252,10 +253,7 @@ impl PassiveInventory {
                     if !role_compatible && !obs.roles.is_empty() {
                         diff.role_mismatches.insert(
                             ip,
-                            format!(
-                                "approved={:?} observed={:?}",
-                                approved.role, obs.roles
-                            ),
+                            format!("approved={:?} observed={:?}", approved.role, obs.roles),
                         );
                     }
                 }

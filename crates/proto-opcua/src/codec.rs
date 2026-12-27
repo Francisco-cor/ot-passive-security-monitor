@@ -77,7 +77,9 @@ impl<'a> Cursor<'a> {
     fn read_ua_string(&mut self) -> Result<&'a str, OpcUaMalformedReason> {
         match self.read_ua_bytestring()? {
             None => Ok(""),
-            Some(bytes) => std::str::from_utf8(bytes).map_err(|_| OpcUaMalformedReason::InvalidUtf8),
+            Some(bytes) => {
+                std::str::from_utf8(bytes).map_err(|_| OpcUaMalformedReason::InvalidUtf8)
+            }
         }
     }
 

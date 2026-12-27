@@ -41,9 +41,15 @@ pub struct FlowKey {
 impl FlowKey {
     pub fn from_endpoints(src: SocketAddr, dst: SocketAddr) -> Self {
         if src <= dst {
-            Self { low: src, high: dst }
+            Self {
+                low: src,
+                high: dst,
+            }
         } else {
-            Self { low: dst, high: src }
+            Self {
+                low: dst,
+                high: src,
+            }
         }
     }
 }
@@ -133,12 +139,7 @@ impl FlowTable {
 
     /// Ingest a parsed TCP segment at timestamp `ts_secs` and push resulting
     /// reassembled stream events into `out`.
-    pub fn ingest_segment(
-        &mut self,
-        ts_secs: i64,
-        seg: &TcpSegment<'_>,
-        out: &mut Vec<FlowEvent>,
-    ) {
+    pub fn ingest_segment(&mut self, ts_secs: i64, seg: &TcpSegment<'_>, out: &mut Vec<FlowEvent>) {
         self.stats.segments_ingested += 1;
 
         let src = SocketAddr::new(seg.src_ip, seg.src_port);
@@ -154,7 +155,8 @@ impl FlowTable {
         }
 
         if !self.flows.contains_key(&key) {
-            let (client, server) = determine_client_server(src, dst, seg, self.config.server_port_hint);
+            let (client, server) =
+                determine_client_server(src, dst, seg, self.config.server_port_hint);
             let generation = self.next_generation;
             self.next_generation = self.next_generation.wrapping_add(1);
             let flow_id = compute_flow_id(&key, generation);
@@ -215,22 +217,27 @@ impl FlowTable {
         let prev_retrans = reassembler.retransmitted_bytes;
 
         let mut raw_events = Vec::new();
-        let delta = reassembler.push(seg.seq, seg.flags, seg.payload, effective_avail, &mut raw_events);
+        let delta = reassembler.push(
+            seg.seq,
+            seg.flags,
+            seg.payload,
+            effective_avail,
+            &mut raw_events,
+        );
         let new_gaps = reassembler.gaps_emitted - prev_gaps;
         let new_retrans = reassembler.retransmitted_bytes - prev_retrans;
 
         // Enforce strict invariant: global_buffered_bytes tracks exact sum across all flows.
         if delta >= 0 {
-            self.global_buffered_bytes = self
-                .global_buffered_bytes
-                .saturating_add(delta as usize);
+            self.global_buffered_bytes = self.global_buffered_bytes.saturating_add(delta as usize);
         } else {
             self.global_buffered_bytes = self
                 .global_buffered_bytes
                 .saturating_sub(delta.unsigned_abs());
         }
         debug_assert!(
-            entry.c2s.buffered_bytes() + entry.s2c.buffered_bytes() <= self.config.max_bytes_per_flow
+            entry.c2s.buffered_bytes() + entry.s2c.buffered_bytes()
+                <= self.config.max_bytes_per_flow
                 || other_dir_bytes > self.config.max_bytes_per_flow
         );
         if self.global_buffered_bytes > self.stats.peak_buffered_bytes {

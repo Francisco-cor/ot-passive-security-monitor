@@ -62,7 +62,11 @@ fn arb_owned_case() -> impl Strategy<Value = OwnedCase> {
         (1usize..=125)
             .prop_flat_map(|n| prop::collection::vec(any::<u8>(), n * 2))
             .prop_map(OwnedCase::ReadInputRegsResp),
-        (arb_dir(), any::<u16>(), prop_oneof![Just(0x0000u16), Just(0xFF00u16)])
+        (
+            arb_dir(),
+            any::<u16>(),
+            prop_oneof![Just(0x0000u16), Just(0xFF00u16)]
+        )
             .prop_map(|(d, a, v)| OwnedCase::WriteSingleCoil(d, a, v)),
         (arb_dir(), any::<u16>(), any::<u16>())
             .prop_map(|(d, a, v)| OwnedCase::WriteSingleReg(d, a, v)),
@@ -98,19 +102,18 @@ fn arb_owned_case() -> impl Strategy<Value = OwnedCase> {
         Just(OwnedCase::ReportServerIdReq),
         prop::collection::vec(any::<u8>(), 1..=64).prop_map(OwnedCase::ReportServerIdResp),
         // FC 0x14 Read File Record request (1..=4 sub-requests of 7 bytes each)
-        (1usize..=4)
-            .prop_flat_map(|n| {
-                prop::collection::vec((any::<u16>(), any::<u16>(), 1u16..=20), n).prop_map(|subs| {
-                    let mut v = Vec::with_capacity(subs.len() * 7);
-                    for (file, rec, len) in subs {
-                        v.push(0x06);
-                        v.extend_from_slice(&file.to_be_bytes());
-                        v.extend_from_slice(&rec.to_be_bytes());
-                        v.extend_from_slice(&len.to_be_bytes());
-                    }
-                    OwnedCase::ReadFileRecordReq(v)
-                })
-            }),
+        (1usize..=4).prop_flat_map(|n| {
+            prop::collection::vec((any::<u16>(), any::<u16>(), 1u16..=20), n).prop_map(|subs| {
+                let mut v = Vec::with_capacity(subs.len() * 7);
+                for (file, rec, len) in subs {
+                    v.push(0x06);
+                    v.extend_from_slice(&file.to_be_bytes());
+                    v.extend_from_slice(&rec.to_be_bytes());
+                    v.extend_from_slice(&len.to_be_bytes());
+                }
+                OwnedCase::ReadFileRecordReq(v)
+            })
+        }),
         // FC 0x14 Read File Record response
         (1usize..=3).prop_flat_map(|n| {
             prop::collection::vec(
@@ -163,7 +166,10 @@ fn arb_owned_case() -> impl Strategy<Value = OwnedCase> {
             any::<u8>(),
             prop_oneof![Just(0x00u8), Just(0xFFu8)],
             any::<u8>(),
-            prop::collection::vec((any::<u8>(), prop::collection::vec(any::<u8>(), 0..=16)), 0..=5)
+            prop::collection::vec(
+                (any::<u8>(), prop::collection::vec(any::<u8>(), 0..=16)),
+                0..=5
+            )
         )
             .prop_map(|(code, conf, more, next, objs)| {
                 let mut raw = Vec::new();
@@ -251,9 +257,11 @@ impl OwnedCase {
                     register_value: *val,
                 },
             ),
-            Self::ReadExceptionStatusReq => {
-                (Direction::Request, 0x07, PduBody::ReadExceptionStatusRequest)
-            }
+            Self::ReadExceptionStatusReq => (
+                Direction::Request,
+                0x07,
+                PduBody::ReadExceptionStatusRequest,
+            ),
             Self::ReadExceptionStatusResp(b) => (
                 Direction::Response,
                 0x07,
@@ -267,9 +275,11 @@ impl OwnedCase {
                     data,
                 },
             ),
-            Self::GetCommEventCounterReq => {
-                (Direction::Request, 0x0B, PduBody::GetCommEventCounterRequest)
-            }
+            Self::GetCommEventCounterReq => (
+                Direction::Request,
+                0x0B,
+                PduBody::GetCommEventCounterRequest,
+            ),
             Self::GetCommEventCounterResp(status, event_count) => (
                 Direction::Response,
                 0x0B,

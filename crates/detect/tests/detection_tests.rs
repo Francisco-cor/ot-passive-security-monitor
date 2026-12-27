@@ -115,9 +115,17 @@ fn passive_inventory_reconciles_100_percent_with_approved_registry() {
     let reg = lab_registry();
     let mut inv = PassiveInventory::new();
 
-    inv.observe_mac(PLC_IP, "00:0E:8C:11:22:33", "cell-a", Timestamp::new(100, 0));
+    inv.observe_mac(
+        PLC_IP,
+        "00:0E:8C:11:22:33",
+        "cell-a",
+        Timestamp::new(100, 0),
+    );
     assert_eq!(lookup_oui_vendor("00:0E:8C:11:22:33"), Some("Siemens AG"));
-    assert_eq!(lookup_oui_vendor("00:00:BC:AA:BB:CC"), Some("Rockwell Automation / Allen-Bradley"));
+    assert_eq!(
+        lookup_oui_vendor("00:00:BC:AA:BB:CC"),
+        Some("Rockwell Automation / Allen-Bradley")
+    );
 
     // Gateway polls PLC, Engineering station polls PLC
     inv.observe_event(&make_event(
@@ -140,7 +148,10 @@ fn passive_inventory_reconciles_100_percent_with_approved_registry() {
     ));
 
     let diff = inv.reconcile(&reg);
-    assert!(diff.is_reconciled(), "expected 100% reconciliation, got {diff:?}");
+    assert!(
+        diff.is_reconciled(),
+        "expected 100% reconciliation, got {diff:?}"
+    );
 
     // Now observe an unauthorized office PC -> must appear in diff
     inv.observe_event(&make_event(
@@ -264,7 +275,11 @@ fn positive_and_negative_checks_for_all_modbus_rules() {
         Some(AddressRange::new(10, 1)),
     );
     let d_in = engine.evaluate(&eng_wr_in);
-    assert!(d_in.alerts.is_empty(), "expected suppression inside window, got {:?}", d_in.alerts);
+    assert!(
+        d_in.alerts.is_empty(),
+        "expected suppression inside window, got {:?}",
+        d_in.alerts
+    );
     assert_eq!(d_in.suppressions.len(), 1);
     assert_eq!(d_in.suppressions[0].ticket_id, "CHG-2026-0412");
 
@@ -299,7 +314,12 @@ fn positive_and_negative_checks_for_all_modbus_rules() {
             None,
         );
         ex.exception = Some(ExceptionCode::IllegalDataAddress);
-        if engine.evaluate(&ex).alerts.iter().any(|a| a.rule_id == "R-MOD-005") {
+        if engine
+            .evaluate(&ex)
+            .alerts
+            .iter()
+            .any(|a| a.rule_id == "R-MOD-005")
+        {
             burst_fired = true;
         }
     }
@@ -317,7 +337,12 @@ fn positive_and_negative_checks_for_all_modbus_rules() {
             Operation::Read,
             Some(AddressRange::new(0, 10)),
         );
-        if engine.evaluate(&req).alerts.iter().any(|a| a.rule_id == "R-MOD-007") {
+        if engine
+            .evaluate(&req)
+            .alerts
+            .iter()
+            .any(|a| a.rule_id == "R-MOD-007")
+        {
             flood_fired = true;
         }
     }
@@ -401,7 +426,13 @@ fn twenty_four_hour_normal_operations_has_zero_false_positives() {
         }
     }
 
-    assert_eq!(total_alerts, 0, "24h normal operations must produce 0 false positives");
-    assert_eq!(total_suppressions, 2, "both maintenance writes must be traceably suppressed");
+    assert_eq!(
+        total_alerts, 0,
+        "24h normal operations must produce 0 false positives"
+    );
+    assert_eq!(
+        total_suppressions, 2,
+        "both maintenance writes must be traceably suppressed"
+    );
     let _ = AssetRole::ModbusMaster;
 }

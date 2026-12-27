@@ -128,7 +128,9 @@ impl TcpStreamReassembler {
             } else {
                 // Strictly out-of-order (seg_start > next_abs).
                 self.ooo_segments += 1;
-                let effective_cap = self.max_bytes.min(self.ooo_bytes.saturating_add(global_avail));
+                let effective_cap = self
+                    .max_bytes
+                    .min(self.ooo_bytes.saturating_add(global_avail));
                 self.insert_ooo_bounded(seg_start, payload, effective_cap, out);
             }
         }

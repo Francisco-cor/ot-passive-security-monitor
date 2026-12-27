@@ -112,7 +112,11 @@ fn bounded_memory_on_never_closing_flow() {
     for i in 1u32..=200 {
         events.clear();
         let ooo_seq = 1001 + i * 300; // permanent gaps between chunks
-        table.ingest_segment(10 + i64::from(i), &seg(ooo_seq, psh_ack(), &payload), &mut events);
+        table.ingest_segment(
+            10 + i64::from(i),
+            &seg(ooo_seq, psh_ack(), &payload),
+            &mut events,
+        );
         let st = table.stats();
         assert!(
             st.current_buffered_bytes <= max_flow,
@@ -129,7 +133,10 @@ fn bounded_memory_on_never_closing_flow() {
     }
 
     let st = table.stats();
-    assert!(st.total_gaps > 0, "gaps must be reported when evicting past cap");
+    assert!(
+        st.total_gaps > 0,
+        "gaps must be reported when evicting past cap"
+    );
     assert_eq!(st.active_flows, 1);
 }
 

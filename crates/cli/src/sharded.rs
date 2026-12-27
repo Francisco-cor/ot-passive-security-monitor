@@ -56,7 +56,8 @@ impl ShardedPipeline {
     ) -> Self {
         let num_workers = num_workers.max(1);
         let channel_capacity = channel_capacity.max(16);
-        let (event_tx, event_rx) = mpsc::sync_channel::<SecurityEvent>(channel_capacity * num_workers);
+        let (event_tx, event_rx) =
+            mpsc::sync_channel::<SecurityEvent>(channel_capacity * num_workers);
         let app_dropped = Arc::new(AtomicU64::new(0));
 
         let mut senders = Vec::with_capacity(num_workers);
@@ -139,10 +140,7 @@ impl ShardedPipeline {
 
     /// Close all worker input channels, drain all remaining events, join workers,
     /// and return the aggregated `PipelineSummary`.
-    pub fn finish<F: FnMut(SecurityEvent)>(
-        mut self,
-        mut on_event: F,
-    ) -> PipelineSummary {
+    pub fn finish<F: FnMut(SecurityEvent)>(mut self, mut on_event: F) -> PipelineSummary {
         // Close worker input channels so each worker flushes its FlowTable and exits.
         self.senders.clear();
 
