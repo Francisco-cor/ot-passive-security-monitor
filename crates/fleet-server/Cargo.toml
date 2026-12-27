@@ -1,0 +1,20 @@
+[package]
+name = "ot-fleet-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lightweight axum fleet health collector, OCSF alert receiver, asset risk leaderboard API, and embedded OT security dashboard."
+
+[dependencies]
+axum.workspace = true
+ot-detect.workspace = true
+ot-iec62443.workspace = true
+ot-ops.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+ot-events.workspace = true
+ot-proto-modbus.workspace = true
+tower.workspace = true

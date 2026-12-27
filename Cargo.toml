@@ -10,6 +10,7 @@ members = [
     "crates/detect",
     "crates/ops",
     "crates/iec62443",
+    "crates/fleet-server",
     "crates/cli",
 ]
 
