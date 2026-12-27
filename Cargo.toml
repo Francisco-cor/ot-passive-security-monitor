@@ -1,8 +1,28 @@
-[package]
-name = "ot-monitor-f0"
-version = "0.0.1"
-edition = "2024"
-description = "F0 prototype: read a pcap, filter TCP port 502, print src/dst/unit_id/function_code (1 PDU per packet assumption)"
+[workspace]
+resolver = "3"
+members = [
+    "crates/capture",
+    "crates/flow",
+    "crates/proto-modbus",
+    "crates/events",
+    "crates/cli",
+]
 
-[dependencies]
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Francisco-cor/ot-passive-security-monitor"
+
+[workspace.dependencies]
 pcap = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+proptest = "1"
+
+ot-capture = { path = "crates/capture" }
+ot-flow = { path = "crates/flow" }
+ot-proto-modbus = { path = "crates/proto-modbus" }
+ot-events = { path = "crates/events" }
