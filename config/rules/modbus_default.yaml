@@ -1,0 +1,111 @@
+version: "1.0.0"
+rules:
+  - id: R-MOD-001
+    title: Unauthorized Modbus write from non-engineering host
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0855
+        technique_name: Unauthorized Command Message
+        tactic: Impair Process Control
+      - technique_id: T0836
+        technique_name: Modify Parameter
+        tactic: Impair Process Control
+    condition:
+      type: write_from_non_engineering
+
+  - id: R-MOD-002
+    title: New Modbus function code observed for pair
+    severity: medium
+    enabled: true
+    attacks:
+      - technique_id: T0846
+        technique_name: Remote System Discovery
+        tactic: Discovery
+      - technique_id: T0888
+        technique_name: Remote System Information Discovery
+        tactic: Discovery
+    condition:
+      type: new_function_code_for_pair
+
+  - id: R-MOD-003
+    title: Remote PLC restart or listen-only diagnostic command
+    severity: critical
+    enabled: true
+    attacks:
+      - technique_id: T0816
+        technique_name: Device Restart/Shutdown
+        tactic: Inhibit Response Function
+    condition:
+      type: remote_diagnostics_restart
+      sub_functions: [1, 4]
+
+  - id: R-MOD-004
+    title: Modbus write outside approved maintenance change window
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0836
+        technique_name: Modify Parameter
+        tactic: Impair Process Control
+    condition:
+      type: write_outside_change_window
+
+  - id: R-MOD-005
+    title: Burst of Modbus exception responses
+    severity: medium
+    enabled: true
+    attacks:
+      - technique_id: T0846
+        technique_name: Remote System Discovery
+        tactic: Discovery
+    condition:
+      type: exception_burst
+      threshold: 5
+      window_secs: 10
+
+  - id: R-MOD-006
+    title: New peer IP communicating with PLC
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0846
+        technique_name: Remote System Discovery
+        tactic: Discovery
+    condition:
+      type: new_peer_for_plc
+
+  - id: R-MOD-007
+    title: Anomalous Modbus request flood towards PLC
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0814
+        technique_name: Denial of Service
+        tactic: Inhibit Response Function
+    condition:
+      type: anomalous_volume
+      threshold: 50
+      window_secs: 5
+
+  - id: R-MOD-008
+    title: Malformed Modbus/TCP frame or TCP stream anomaly
+    severity: medium
+    enabled: true
+    attacks:
+      - technique_id: T0855
+        technique_name: Unauthorized Command Message
+        tactic: Execution
+    condition:
+      type: malformed_traffic
+
+  - id: R-G3-001
+    title: Write command originated from read-only IIoT gateway (G3 violation)
+    severity: critical
+    enabled: true
+    attacks:
+      - technique_id: T0855
+        technique_name: Unauthorized Command Message
+        tactic: Impair Process Control
+    condition:
+      type: write_from_read_only_gateway

@@ -1,0 +1,25 @@
+version: "1.0.0"
+assets:
+  - ip: 10.10.1.5
+    name: g3-iiot-gateway-01
+    zone: cell-a
+    role: read_only_gateway
+    criticality: 4
+    allowed_unit_ids: [1]
+    allowed_function_codes: [1, 2, 3, 4]
+
+  - ip: 10.10.1.10
+    name: eng-workstation-01
+    zone: cell-a
+    role: engineering_station
+    criticality: 4
+    allowed_unit_ids: [1]
+    allowed_function_codes: [1, 2, 3, 4, 5, 6, 15, 16]
+
+  - ip: 10.10.1.20
+    name: openplc-cell-a-01
+    zone: cell-a
+    role: modbus_slave
+    criticality: 5
+    allowed_unit_ids: [1]
+    allowed_function_codes: [1, 2, 3, 4, 5, 6, 15, 16]

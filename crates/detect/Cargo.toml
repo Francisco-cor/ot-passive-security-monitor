@@ -1,0 +1,14 @@
+[package]
+name = "ot-detect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Passive OT asset inventory, per-zone behavioral baselines, declarative MITRE ATT&CK for ICS rule engine, and OCSF alert output."
+
+[dependencies]
+ot-events.workspace = true
+ot-proto-modbus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true

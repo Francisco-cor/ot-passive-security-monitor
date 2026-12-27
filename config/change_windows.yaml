@@ -1,0 +1,8 @@
+windows:
+  - ticket_id: CHG-2026-0412
+    zone: cell-a
+    approved_by: jefe-mantenimiento@planta.local
+    start_secs: 1700003600
+    end_secs: 1700007200
+    authorized_ips:
+      - 10.10.1.10
