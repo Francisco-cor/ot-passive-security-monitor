@@ -868,6 +868,7 @@ dependencies = [
  "ot-ops",
  "ot-proto-modbus",
  "ot-proto-opcua",
+ "ot-proto-ot-extra",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -909,6 +910,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "ot-proto-ot-extra"
+version = "0.1.0"
+dependencies = [
+ "ot-proto-modbus",
+ "proptest",
+ "serde",
  "thiserror",
 ]
 

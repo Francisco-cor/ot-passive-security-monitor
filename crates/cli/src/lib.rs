@@ -3,6 +3,7 @@
 //! End-to-end passive capture -> bounded TCP flow reassembly -> Modbus/TCP -> normalized JSON events pipeline.
 
 pub mod engine;
+pub mod pilot;
 pub mod sharded;
 
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ use ot_proto_modbus::{Direction, FrameEvent, ModbusStreamDecoder};
 use thiserror::Error;
 
 pub use engine::{EngineOutput, PilotEngine, PilotEngineConfig, load_signed_ruleset};
+pub use pilot::{PilotRunStats, run_pilot_pcap};
 pub use sharded::{BackpressureMode, ShardedPipeline};
 
 #[derive(Debug, Error)]

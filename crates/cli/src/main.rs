@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
-use ot_capture::{LiveCaptureConfig, LivePcapReader, OfflinePcapReader};
+use ot_capture::{LiveCaptureConfig, LivePcapReader};
 use ot_detect::{AssetRegistry, ChangeWindowCalendar, OcsfAlert, RuleSet, ZoneBaseline};
 use ot_events::{EventContext, SecurityEvent, Timestamp};
 use ot_flow::{
@@ -19,6 +19,7 @@ use ot_flow::{
 use ot_iec62443::NetworkModel;
 use ot_monitor::{
     PilotEngine, PilotEngineConfig, PipelineConfig, load_signed_ruleset, process_pcap,
+    run_pilot_pcap,
 };
 use ot_ops::{RotatedJsonlSink, SyslogSiemClient, SyslogTransport};
 use ot_proto_modbus::{Direction, FrameEvent, ModbusStreamDecoder};
@@ -250,7 +251,10 @@ fn main() {
     let bpf_filter = match &args.bpf {
         Some(f) if f.trim().is_empty() => None,
         Some(f) => Some(f.clone()),
-        None if detect_mode => Some(format!("tcp port {} or tcp port 4840", args.port)),
+        None if detect_mode => Some(format!(
+            "tcp port {} or tcp port 4840 or tcp port 102 or tcp port 44818 or udp port 47808",
+            args.port
+        )),
         None => Some(format!("tcp port {}", args.port)),
     };
 
@@ -526,25 +530,34 @@ fn main() {
     };
 
     if let Some(pcap_path) = &args.pcap {
-        let mut reader =
-            OfflinePcapReader::open(pcap_path, bpf_filter.as_deref()).unwrap_or_else(|e| {
-                eprintln!("error: {e}");
-                process::exit(1);
-            });
-        while !stop.load(Ordering::Relaxed) {
-            match reader.next_packet() {
-                Ok(Some(pkt)) => {
-                    packets_read += 1;
-                    let ts = Timestamp::from_secs_micros(pkt.ts_secs, pkt.ts_micros);
-                    handle_raw_packet(ts, pkt.linktype, pkt.data, &mut engine);
-                }
-                Ok(None) => break,
-                Err(e) => {
-                    eprintln!("read error: {e}");
-                    process::exit(1);
-                }
-            }
-        }
+        let flow_cfg = FlowConfig {
+            max_bytes_per_flow: args.max_flow_bytes,
+            max_global_bytes: args.max_global_bytes,
+            max_flows: args.max_flows,
+            idle_timeout_secs: 300,
+            server_port_hint: args.port,
+        };
+        let stats = run_pilot_pcap(
+            pcap_path,
+            bpf_filter.as_deref(),
+            flow_cfg,
+            &mut engine,
+            |a| {
+                emit_alert(
+                    &a,
+                    args.pretty,
+                    &mut out_writer,
+                    &mut file_sink,
+                    &mut syslog,
+                )
+            },
+        )
+        .unwrap_or_else(|e| {
+            eprintln!("error: {e}");
+            process::exit(1);
+        });
+        packets_read = stats.packets_read;
+        last_ts = Timestamp::new(stats.last_ts_secs, 0);
     } else if let Some(iface) = &args.interface {
         let mut live_cfg = LiveCaptureConfig::new(iface);
         live_cfg.bpf_filter = bpf_filter;

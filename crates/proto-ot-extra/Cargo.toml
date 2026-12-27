@@ -1,0 +1,14 @@
+[package]
+name = "ot-proto-ot-extra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-copy safe Rust decoders for Siemens S7comm (TPKT/COTP/S7), Rockwell EtherNet/IP (CIP), and BACnet/IP."
+
+[dependencies]
+ot-proto-modbus.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

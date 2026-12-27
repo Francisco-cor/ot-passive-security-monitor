@@ -18,6 +18,7 @@ ot-iec62443.workspace = true
 ot-ops.workspace = true
 ot-proto-modbus.workspace = true
 ot-proto-opcua.workspace = true
+ot-proto-ot-extra.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

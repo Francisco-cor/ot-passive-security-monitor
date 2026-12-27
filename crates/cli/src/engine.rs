@@ -262,6 +262,88 @@ impl PilotEngine {
         out
     }
 
+    /// Process a decoded S7comm, EtherNet/IP, or BACnet/IP critical security event
+    /// through inventory, IEC 62443 conduit checks, and ATT&CK for ICS alerting.
+    pub fn process_extra_protocol_event(
+        &mut self,
+        ev: SecurityEvent,
+        rule_id: &str,
+        title: &str,
+        detail: &str,
+        technique_id: Option<&str>,
+        severity: Severity,
+    ) -> EngineOutput {
+        self.total_events += 1;
+        let mut out = EngineOutput::default();
+        self.inventory.observe_event(&ev);
+
+        if let Some(ref eval) = self.conduit_eval {
+            let proto_name = match ev.proto {
+                Protocol::ModbusTcp => "modbus_tcp",
+                Protocol::OpcUa => "opcua",
+                Protocol::S7Comm => "s7comm",
+                Protocol::EtherNetIp => "ethernet_ip",
+                Protocol::BacnetIp => "bacnet_ip",
+            };
+            let violations = eval.evaluate(&FlowObservation {
+                src_ip: ev.src.ip(),
+                dst_ip: ev.dst.ip(),
+                protocol: proto_name.to_owned(),
+                encrypted: false,
+                is_write: ev.op == Operation::Write,
+                flow_id: ev.flow_id.clone(),
+            });
+            for v in violations {
+                self.total_conduit_violations += 1;
+                if !self.shadow_mode {
+                    let alert = OcsfAlert::from_event(
+                        &ev,
+                        "R-IEC-001",
+                        "IEC 62443-3-2 Conduit Policy Violation",
+                        v.detail.clone(),
+                        Severity::High,
+                        vec![ot_detect::AttackMapping {
+                            technique_id: "T0886".to_owned(),
+                            technique_name: "Remote Services".to_owned(),
+                            tactic: "Lateral Movement".to_owned(),
+                        }],
+                    );
+                    self.push_alert(alert, &mut out.alerts);
+                }
+                out.conduit_violations.push(v);
+            }
+        }
+
+        if let Some(tech) = technique_id
+            && !self.shadow_mode
+        {
+            let is_eng = self
+                .registry
+                .by_ip(ev.src.ip())
+                .is_some_and(|a| a.role == ot_detect::AssetRole::EngineeringStation);
+            // Critical control actions (PLC Stop / Program Download / Reset / Reinitialize)
+            // always alert; regular writes alert if from non-engineering hosts.
+            let always_alert = matches!(tech, "T0816" | "T0843" | "T0858" | "T0813");
+            if always_alert || !is_eng {
+                let alert = OcsfAlert::from_event(
+                    &ev,
+                    rule_id,
+                    title,
+                    detail,
+                    severity,
+                    vec![ot_detect::AttackMapping {
+                        technique_id: tech.to_owned(),
+                        technique_name: title.to_owned(),
+                        tactic: "Impair Process Control".to_owned(),
+                    }],
+                );
+                self.push_alert(alert, &mut out.alerts);
+            }
+        }
+
+        out
+    }
+
     /// Process a decoded OPC UA chunk through `OpcUaAnalyzer` and IEC 62443 conduit checks.
     pub fn process_opcua_chunk(
         &mut self,
