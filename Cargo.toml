@@ -1,0 +1,8 @@
+[package]
+name = "ot-monitor-f0"
+version = "0.0.1"
+edition = "2024"
+description = "F0 prototype: read a pcap, filter TCP port 502, print src/dst/unit_id/function_code (1 PDU per packet assumption)"
+
+[dependencies]
+pcap = "2"
