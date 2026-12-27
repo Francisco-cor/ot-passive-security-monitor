@@ -1,0 +1,14 @@
+[package]
+name = "ot-ops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Production sensor operations: Ed25519 signed updates with rollback, fleet health telemetry, authenticated time checks, and retention policies."
+
+[dependencies]
+ed25519-dalek.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

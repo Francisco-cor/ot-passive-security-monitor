@@ -1,0 +1,36 @@
+[Unit]
+Description=G4 Passive OT Security Monitor (strictly read-only TAP/SPAN sensor)
+Documentation=https://github.com/Francisco-cor/ot-passive-security-monitor
+After=network-online.target chronyd.service
+Wants=chronyd.service
+
+[Service]
+Type=simple
+User=ot-monitor
+Group=ot-monitor
+ExecStart=/usr/local/bin/ot-monitor --interface eth1 --sensor sensor-cell-a-01 --zone cell-a --workers 2
+Restart=on-failure
+RestartSec=3
+
+# Least-privilege Linux hardening (F5): ONLY CAP_NET_RAW for passive capture
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadOnlyPaths=/etc/ot-monitor
+ReadWritePaths=/var/lib/ot-monitor
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+
+# Resource bounds so the sensor stays predictable on edge hardware
+MemoryMax=512M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target
