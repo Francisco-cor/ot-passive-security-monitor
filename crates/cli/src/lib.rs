@@ -1,11 +1,18 @@
 #![forbid(unsafe_code)]
 
-//! End-to-end passive pcap -> TCP flow reassembly -> Modbus/TCP -> normalized JSON events pipeline.
+//! End-to-end passive capture -> bounded TCP flow reassembly -> Modbus/TCP -> normalized JSON events pipeline.
+
+pub mod sharded;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use ot_capture::{CaptureError, OfflinePcapReader};
+use ot_capture::{
+    CaptureDropStats, CaptureError, LiveCaptureConfig, LivePcapReader, OfflinePcapReader,
+    OwnedPacket,
+};
 use ot_events::{EventContext, SecurityEvent, Timestamp};
 use ot_flow::{
     FlowConfig, FlowDirection, FlowEvent, FlowStats, FlowTable, GapReason, StreamEvent,
@@ -14,13 +21,15 @@ use ot_flow::{
 use ot_proto_modbus::{Direction, FrameEvent, ModbusStreamDecoder};
 use thiserror::Error;
 
+pub use sharded::{BackpressureMode, ShardedPipeline};
+
 #[derive(Debug, Error)]
 pub enum PipelineError {
     #[error(transparent)]
     Capture(#[from] CaptureError),
 }
 
-/// Configuration for processing a passive capture file.
+/// Configuration for processing a passive capture file or live interface.
 #[derive(Debug, Clone)]
 pub struct PipelineConfig {
     pub sensor: String,
@@ -29,6 +38,8 @@ pub struct PipelineConfig {
     pub bpf_filter: Option<String>,
     pub flow_config: FlowConfig,
     pub max_decoder_buffer_bytes: usize,
+    pub workers: usize,
+    pub channel_capacity: usize,
 }
 
 impl Default for PipelineConfig {
@@ -40,6 +51,8 @@ impl Default for PipelineConfig {
             bpf_filter: Some("tcp port 502".to_owned()),
             flow_config: FlowConfig::default(),
             max_decoder_buffer_bytes: 64 * 1024,
+            workers: 1,
+            channel_capacity: 1024,
         }
     }
 }
@@ -52,10 +65,13 @@ pub struct PipelineSummary {
     pub tcp_segments_matched: u64,
     pub events_emitted: u64,
     pub malformed_events: u64,
+    pub app_dropped_packets: u64,
+    pub drop_stats: CaptureDropStats,
     pub flow_stats: FlowStats,
 }
 
 /// Process an offline `.pcap` file and invoke `on_event` for each normalized `SecurityEvent`.
+/// Uses parallel flow-sharded workers when `config.workers > 1`.
 pub fn process_pcap<F>(
     path: impl AsRef<Path>,
     config: &PipelineConfig,
@@ -64,6 +80,29 @@ pub fn process_pcap<F>(
 where
     F: FnMut(SecurityEvent),
 {
+    if config.workers > 1 {
+        let mut reader = OfflinePcapReader::open(path, config.bpf_filter.as_deref())?;
+        let mut sharded = ShardedPipeline::spawn(
+            config.clone(),
+            config.workers,
+            config.channel_capacity,
+            BackpressureMode::Block,
+        );
+        while let Some(pkt) = reader.next_packet()? {
+            sharded.submit(OwnedPacket::from(pkt));
+            sharded.drain_ready_events(&mut on_event);
+        }
+        let mut summary = sharded.finish(on_event);
+        summary.packets_read = reader.packets_read();
+        summary.drop_stats = CaptureDropStats {
+            received: reader.packets_read(),
+            kernel_dropped: 0,
+            interface_dropped: 0,
+            app_dropped: summary.app_dropped_packets,
+        };
+        return Ok(summary);
+    }
+
     let mut reader = OfflinePcapReader::open(path, config.bpf_filter.as_deref())?;
     let mut flow_cfg = config.flow_config;
     flow_cfg.server_port_hint = config.modbus_port;
@@ -106,7 +145,6 @@ where
         );
     }
 
-    // Flush remaining active flows at EOF so buffered OOO segments or truncated PDUs are reported.
     flow_events.clear();
     table.flush_all(&mut flow_events);
     dispatch_flow_events(
@@ -120,11 +158,56 @@ where
     );
 
     summary.packets_read = reader.packets_read();
+    summary.drop_stats = CaptureDropStats {
+        received: reader.packets_read(),
+        kernel_dropped: 0,
+        interface_dropped: 0,
+        app_dropped: 0,
+    };
     summary.flow_stats = table.stats();
     Ok(summary)
 }
 
-fn dispatch_flow_events<F>(
+/// Run live passive capture on an IP-less interface until `stop` is signaled,
+/// reporting always-visible kernel and application drop counters.
+pub fn process_live<F>(
+    live_cfg: &LiveCaptureConfig,
+    config: &PipelineConfig,
+    stop: Arc<AtomicBool>,
+    mut on_event: F,
+) -> Result<PipelineSummary, PipelineError>
+where
+    F: FnMut(SecurityEvent),
+{
+    let mut reader = LivePcapReader::open(live_cfg)?;
+    let mut sharded = ShardedPipeline::spawn(
+        config.clone(),
+        config.workers.max(1),
+        config.channel_capacity,
+        BackpressureMode::DropWithCounter,
+    );
+
+    while !stop.load(Ordering::Relaxed) {
+        if let Some(pkt) = reader.next_packet()? {
+            sharded.submit(OwnedPacket::from(pkt));
+        }
+        sharded.drain_ready_events(&mut on_event);
+    }
+
+    let app_drops = sharded.app_dropped();
+    let drop_stats = reader.drop_stats(app_drops).unwrap_or(CaptureDropStats {
+        received: reader.packets_read(),
+        kernel_dropped: 0,
+        interface_dropped: 0,
+        app_dropped: app_drops,
+    });
+    let mut summary = sharded.finish(on_event);
+    summary.packets_read = reader.packets_read();
+    summary.drop_stats = drop_stats;
+    Ok(summary)
+}
+
+pub(crate) fn dispatch_flow_events<F>(
     ts: Timestamp,
     config: &PipelineConfig,
     flow_events: &[FlowEvent],

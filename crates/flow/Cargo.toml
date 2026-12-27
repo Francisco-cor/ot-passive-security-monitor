@@ -9,4 +9,9 @@ description = "5-tuple flow table and bounded TCP stream reassembly in safe Rust
 thiserror.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "reassembly_bench"
+harness = false

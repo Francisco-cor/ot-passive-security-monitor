@@ -10,4 +10,11 @@ serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+sawp.workspace = true
+sawp-modbus.workspace = true
+
+[[bench]]
+name = "modbus_bench"
+harness = false

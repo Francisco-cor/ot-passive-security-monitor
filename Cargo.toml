@@ -18,9 +18,16 @@ repository = "https://github.com/Francisco-cor/ot-passive-security-monitor"
 pcap = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml_ng = "0.10"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 proptest = "1"
+criterion = "0.8"
+sawp = "0.14"
+sawp-modbus = "0.14"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+sha2 = "0.10"
+hex = "0.4"
 
 ot-capture = { path = "crates/capture" }
 ot-flow = { path = "crates/flow" }
