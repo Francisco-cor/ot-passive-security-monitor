@@ -1,0 +1,13 @@
+[package]
+name = "ot-proto-modbus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-copy Modbus/TCP (MBAP + PDU) decoder in safe Rust with malformed-as-data reporting."
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
