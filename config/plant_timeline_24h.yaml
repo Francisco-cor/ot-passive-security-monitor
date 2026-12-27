@@ -23,6 +23,13 @@ incidents:
       register: 10
       value: 1850
 
+  # --- Normal operational edge case (isolated busy exception) -> MUST produce 0 alerts ---
+  - id: INC-NORM-BUSY
+    offset_secs: 9000
+    description: "Isolated transient Modbus ServerDeviceBusy (0x06) during PLC scan peak"
+    kind:
+      type: transient_plc_busy_exception
+
   # --- Operational faults (non-malicious real plant incidents) ---
   - id: INC-FAULT-LATENCY
     offset_secs: 12000
@@ -45,7 +52,20 @@ incidents:
     kind:
       type: span_packet_loss_gap
 
+  - id: INC-FAULT-HMISTORM
+    offset_secs: 27000
+    description: "Misconfigured HMI retry storm sends 58 reads in 2 seconds"
+    kind:
+      type: hmi_retry_storm
+      packet_count: 58
+
   # --- MITRE ATT&CK for ICS Kill-Chain ---
+  - id: INC-ATK-WHOIS
+    offset_secs: 29000
+    description: "Stage 1 Recon: Unauthorized BACnet/IP Who-Is discovery from Enterprise IT"
+    kind:
+      type: bacnet_who_is_discovery
+
   - id: INC-ATK-RECON
     offset_secs: 30000
     description: "Stage 1 Recon: Modbus FC 43 MEI Read Device Identification"

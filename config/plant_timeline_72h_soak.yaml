@@ -1,0 +1,68 @@
+name: "Cell A 72-Hour Continuous Soak & Multi-Shift Emulation"
+start_epoch_secs: 1700000000
+duration_secs: 259200
+poll_interval_secs: 10
+tcp_noise_rate: 0.05
+
+incidents:
+  - id: SOAK-MAINT-01
+    offset_secs: 4500
+    description: "Day 1 scheduled engineering setpoint update inside CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1900
+
+  - id: SOAK-NORM-BUSY-01
+    offset_secs: 32000
+    description: "Day 1 isolated transient ServerDeviceBusy exception"
+    kind:
+      type: transient_plc_busy_exception
+
+  - id: SOAK-FAULT-LATENCY
+    offset_secs: 70000
+    description: "Day 1 PLC-1 scan-cycle latency spike (350 ms)"
+    kind:
+      type: plc_latency_spike
+      latency_ms: 350
+      duration_secs: 300
+
+  - id: SOAK-NORM-BUSY-02
+    offset_secs: 120000
+    description: "Day 2 isolated transient ServerDeviceBusy exception"
+    kind:
+      type: transient_plc_busy_exception
+
+  - id: SOAK-ATK-ITSCAN
+    offset_secs: 140000
+    description: "Day 2 accidental IT scanner crossing into OT Cell A"
+    kind:
+      type: accidental_it_scan
+      probe_count: 8
+
+  - id: SOAK-ATK-MODWRITE
+    offset_secs: 175000
+    description: "Day 3 unauthorized Modbus over-pressure write (290 bar)"
+    kind:
+      type: unauthorized_modbus_write
+      register: 0
+      value: 2900
+
+  - id: SOAK-ATK-OPCUA
+    offset_secs: 205000
+    description: "Day 3 rogue OPC UA SecurityPolicy#None + WriteRequest"
+    kind:
+      type: opc_ua_insecure_none_write
+
+  - id: SOAK-ATK-S7STOP
+    offset_secs: 230000
+    description: "Day 3 Siemens S7 RequestDownload + PLC Stop"
+    kind:
+      type: s7_program_download_and_stop
+
+  - id: SOAK-ATK-FLOOD
+    offset_secs: 250000
+    description: "Day 3 Modbus DoS flood (70 requests in 2 s)"
+    kind:
+      type: modbus_flood_dos
+      packet_count: 70

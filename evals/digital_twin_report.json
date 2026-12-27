@@ -1,0 +1,59 @@
+{
+  "version": "2.2.0",
+  "compiler": "rustc 1.96.0 (release)",
+  "evaluations": {
+    "plant_24h_full_kill_chain": {
+      "timeline": "config/plant_timeline_24h.yaml",
+      "seed": 42,
+      "simulated_hours": 24,
+      "packets": 11997,
+      "pcap_size_mib": 1.03,
+      "normal_polls": 5760,
+      "tcp_noise_events": 169,
+      "events_decoded": 11785,
+      "observed_assets": 9,
+      "total_scheduled_incidents": 20,
+      "normal_and_maintenance_edge_cases": 3,
+      "detectable_faults_and_attacks": 16,
+      "true_positives": 16,
+      "false_positives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs_max": 1.0,
+      "dedup_suppressed_alerts": 18,
+      "conduit_violations": 28,
+      "avg_modbus_latency_ms": 3.14,
+      "physical_alarms_observed": [
+        "PressOverPressure",
+        "Plc1Stopped",
+        "Plc2Stopped",
+        "Plc3Stopped",
+        "BmsCommsDisabled",
+        "ChillerOutOfSpec"
+      ],
+      "wall_clock_ms": 174.5
+    },
+    "plant_72h_soak": {
+      "timeline": "config/plant_timeline_72h_soak.yaml",
+      "seed": 2026,
+      "simulated_hours": 72,
+      "packets": 53695,
+      "pcap_size_mib": 4.61,
+      "normal_polls": 25920,
+      "tcp_noise_events": 1292,
+      "retransmitted_bytes_deduplicated": 5448,
+      "peak_ooo_bytes": 6,
+      "events_decoded": 52374,
+      "kernel_drops": 0,
+      "app_drops": 0,
+      "false_positives": 0,
+      "recall": 1.0,
+      "full_detect_wall_clock_ms": 80.5,
+      "full_detect_kpps": 667.0,
+      "raw_1worker_wall_clock_ms": 70.2,
+      "raw_1worker_kpps": 764.6,
+      "raw_4workers_wall_clock_ms": 64.8,
+      "raw_4workers_kpps": 828.3
+    }
+  }
+}

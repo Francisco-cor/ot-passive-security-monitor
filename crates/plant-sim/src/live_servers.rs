@@ -82,7 +82,10 @@ impl LivePlant {
                 st.bms_comms_enabled = false;
                 st.step(10, &mut rng);
             }
-            IncidentKind::AccidentalItScan { .. }
+            IncidentKind::TransientPlcBusyException
+            | IncidentKind::HmiRetryStorm { .. }
+            | IncidentKind::BacnetWhoIsDiscovery
+            | IncidentKind::AccidentalItScan { .. }
             | IncidentKind::SpanPacketLossGap
             | IncidentKind::ModbusDiscoveryFc43
             | IncidentKind::ModbusFloodDos { .. }

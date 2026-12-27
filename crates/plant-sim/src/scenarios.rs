@@ -24,6 +24,12 @@ pub enum IncidentKind {
     AccidentalItScan { probe_count: u16 },
     /// Operational fault: switch SPAN drops a TCP segment mid-flow (triggers `tcp_stream_gap`).
     SpanPacketLossGap,
+    /// Normal edge case: isolated transient Modbus ServerDeviceBusy (0x06) exception (must produce 0 alerts).
+    TransientPlcBusyException,
+    /// Operational fault: misconfigured HMI retry loop causes brief volume spike (R-MOD-007).
+    HmiRetryStorm { packet_count: u16 },
+    /// Attack (T0846): BACnet/IP Who-Is discovery broadcast sweep.
+    BacnetWhoIsDiscovery,
     /// Attack (T0846 / T0888): Modbus FC 43 MEI device identification reconnaissance.
     ModbusDiscoveryFc43,
     /// Attack (T0855 / T0836): Unauthorized office PC writes dangerous press setpoint (e.g. 290.0 bar).
@@ -53,19 +59,26 @@ pub enum IncidentKind {
 impl IncidentKind {
     pub const fn category(&self) -> EventCategory {
         match self {
-            Self::ApprovedMaintenanceWrite { .. } => EventCategory::Maintenance,
+            Self::ApprovedMaintenanceWrite { .. } | Self::TransientPlcBusyException => {
+                EventCategory::Maintenance
+            }
             Self::PlcLatencySpike { .. }
             | Self::AccidentalItScan { .. }
-            | Self::SpanPacketLossGap => EventCategory::OperationalFault,
+            | Self::SpanPacketLossGap
+            | Self::HmiRetryStorm { .. } => EventCategory::OperationalFault,
             _ => EventCategory::CyberAttack,
         }
     }
 
     pub const fn expected_rule_id(&self) -> Option<&'static str> {
         match self {
-            Self::ApprovedMaintenanceWrite { .. } | Self::PlcLatencySpike { .. } => None,
+            Self::ApprovedMaintenanceWrite { .. }
+            | Self::TransientPlcBusyException
+            | Self::PlcLatencySpike { .. } => None,
             Self::AccidentalItScan { .. } => Some("R-MOD-006"),
             Self::SpanPacketLossGap => Some("R-MOD-008"),
+            Self::HmiRetryStorm { .. } => Some("R-MOD-007"),
+            Self::BacnetWhoIsDiscovery => Some("R-BAC-001"),
             Self::ModbusDiscoveryFc43 => Some("R-MOD-002"),
             Self::UnauthorizedModbusWrite { .. } => Some("R-MOD-001"),
             Self::WriteOutsideChangeWindow { .. } => Some("R-MOD-004"),
@@ -84,9 +97,12 @@ impl IncidentKind {
     pub const fn attack_technique(&self) -> Option<&'static str> {
         match self {
             Self::ApprovedMaintenanceWrite { .. }
+            | Self::TransientPlcBusyException
             | Self::PlcLatencySpike { .. }
             | Self::SpanPacketLossGap => None,
-            Self::AccidentalItScan { .. } | Self::ModbusDiscoveryFc43 => Some("T0846"),
+            Self::AccidentalItScan { .. }
+            | Self::ModbusDiscoveryFc43
+            | Self::BacnetWhoIsDiscovery => Some("T0846"),
             Self::UnauthorizedModbusWrite { .. }
             | Self::G3GatewayCompromiseWrite { .. }
             | Self::MalformedModbusTraffic => Some("T0855"),
@@ -94,7 +110,7 @@ impl IncidentKind {
             Self::ModbusRemoteRestartFc08
             | Self::EnipWriteTagAndReset
             | Self::BacnetTamperAndReinit => Some("T0816"),
-            Self::ModbusFloodDos { .. } => Some("T0814"),
+            Self::ModbusFloodDos { .. } | Self::HmiRetryStorm { .. } => Some("T0814"),
             Self::OpcUaInsecureNoneWrite | Self::OpcUaDeprecatedAndCertSwap => Some("T0830"),
             Self::S7ProgramDownloadAndStop => Some("T0843"),
         }

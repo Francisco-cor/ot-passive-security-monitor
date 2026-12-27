@@ -1,52 +1,120 @@
-# G4 · Monitor pasivo de seguridad OT
+# G4 · Monitor Pasivo de Seguridad OT (ICS/SCADA)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-Edition%202024-orange.svg)](Cargo.toml)
+[![Safe Parsing](https://img.shields.io/badge/parsing-%23!%5Bforbid(unsafe__code)%5D-brightgreen.svg)](docs/adr/ADR-402-forbid-unsafe-parsing.md)
+[![IEC 62443](https://img.shields.io/badge/IEC%2062443-3--2%20%2F%203--3-0ea5e9.svg)](config/iec62443_plant.yaml)
+[![MITRE ATT&CK for ICS](https://img.shields.io/badge/MITRE%20ATT%26CK-ICS-ef4444.svg)](config/rules/modbus_default.yaml)
 
-Sensor pasivo de seguridad para redes industriales (OT/ICS) escrito en Rust seguro (edición 2024). Escucha tráfico desde un TAP óptico/cobre o puerto espejo (SPAN), rearma flujos TCP con memoria acotada, decodifica **Modbus/TCP**, **OPC UA**, **Siemens S7comm**, **Rockwell EtherNet/IP (CIP)** y **BACnet/IP**, construye inventario pasivo con identificación de fabricante por OUI MAC, aprende líneas base por zona, correlaciona transacciones solicitud–respuesta, detecta técnicas **MITRE ATT&CK for ICS**, aplica zonas y conduits **IEC 62443-3-2**, exporta alertas **OCSF** (JSONL rotado + Syslog RFC 5424 con spool persistente en disco) e incluye una **consola de flota (`ot-fleet-server`)**.
+**Sensor pasivo de seguridad industrial escrito en Rust seguro (edición 2024)** que escucha tráfico de redes de control desde un TAP pasivo o puerto espejo (SPAN), rearma flujos TCP con memoria estrictamente acotada, decodifica **Modbus/TCP, OPC UA, Siemens S7comm, Rockwell EtherNet/IP (CIP) y BACnet/IP** en *zero-copy*, construye inventario pasivo con identificación de fabricante por OUI MAC, evalúa líneas base por zona, reglas **MITRE ATT&CK for ICS** y zonas/conduits **IEC 62443-3-2**, exporta hallazgos **OCSF** a un SIEM con spool persistente en disco e incluye un **gemelo digital de planta industrial (`ot-plant-sim`)** y una **consola web de flota (`ot-fleet-server`)**.
 
-> **Principio inviolable:** Este sensor **nunca transmite** paquetes hacia la red monitoreada ni opera en línea (inline / IPS).
-
----
-
-## Límites de seguridad y legales
-
-- **Solo modo pasivo:** Sin escaneos activos ni sondeos a PLCs. La interfaz de captura se configura sin dirección IP ni ARP ([`deploy/scripts/setup-capture-nic.sh`](deploy/scripts/setup-capture-nic.sh)).
-- **Autorización por escrito:** No conectes este software a ninguna red ajena sin autorización escrita del propietario (alcance, fechas, retención y destrucción de datos; en México, arts. 211 bis 1 y ss. del Código Penal Federal).
-- **Minimización de datos (LFPDPPP y secreto industrial):** Solo metadatos de protocolo; cifrado en reposo y constancia verificable de borrado al finalizar pilotos ([`crates/ops/src/retention.rs`](crates/ops/src/retention.rs)).
-- **Sin herramientas ofensivas:** No incluye scripts ofensivos reutilizables ni guías de evasión.
+> **Principio inviolable:** Este sensor **nunca transmite paquetes** hacia la red industrial monitoreada ni opera en línea (inline / IPS).
 
 ---
 
-## Arquitectura del workspace (11 crates)
+## Resultados Verificados (Resumen Ejecutivo)
 
-```text
-crates/
-  capture/        # Frontera libpcap offline/live con contadores de descarte visibles (única crate con FFI)
-  flow/           # #![forbid(unsafe_code)] · L2 MAC/VLAN, IPv4/IPv6, TCP/UDP, DPI ligero y rearmado TCP acotado
-  proto-modbus/   # #![forbid(unsafe_code)] · decoder zero-copy Modbus/TCP (100 % FCs públicos + excepciones)
-  proto-opcua/    # #![forbid(unsafe_code)] · decoder zero-copy OPC UA UACP + analizador de políticas + evals F4
-  proto-ot-extra/ # #![forbid(unsafe_code)] · decoders zero-copy S7comm (TCP 102), EtherNet/IP CIP (TCP 44818), BACnet/IP (UDP 47808)
-  events/         # #![forbid(unsafe_code)] · esquema de eventos normalizados + timestamps RFC 3339 UTC
-  detect/         # #![forbid(unsafe_code)] · inventario pasivo (MAC OUI), línea base, correlator, dedup, reglas ATT&CK y OCSF
-  ops/            # #![forbid(unsafe_code)] · firmas Ed25519 + rollback, flota, chronyc NTP, SIEM rotado/Syslog + DiskSpool
-  iec62443/       # #![forbid(unsafe_code)] · zonas/conduits IEC 62443-3-2, mapeo 3-3, puntaje de riesgo y G1/G2/G3
-  fleet-server/   # #![forbid(unsafe_code)] · plano de control `axum` + dashboard web embebido + inyector en vivo
-  plant-sim/      # #![forbid(unsafe_code)] · gemelo digital de planta industrial (física, .pcap 24h/72h y servidores OT vivos)
-  cli/            # #![forbid(unsafe_code)] · binario `ot-monitor` (modo raw paralelo y modo piloto multiprotocolo)
-config/           # Reglas YAML, registro aprobado de laboratorio, ventanas de cambio y modelo IEC 62443
-deploy/           # systemd endurecido (CAP_NET_RAW), Dockerfile musl, script NIC sin IP y chrony NTS
-docs/             # ADRs (401–404), benchmarks, triage diferencial, runbooks e informe OPC UA
-evals/            # Reporte versionado de precisión, recall y MTTD
-fuzz/             # Targets libFuzzer + arbitrary (`cargo-fuzz`) y corpus semilla
-tests/fixtures/   # Capturas .pcap deterministas (Modbus segmentado/OOO/malformados + piloto multiprotocolo)
+Todas las cifras provienen de ejecuciones reales y reproducibles en este repositorio (`rustc 1.96.0`, `--release` y compuertas de `cargo test --workspace`):
+
+| Métrica | Resultado medido | Fuente / Verificación |
+|---|---:|---|
+| **Parser Modbus/TCP zero-copy (`FC 0x03`)** | **6.61 ns/frame (151.18 M frames/s)** | [`docs/benchmarks.md`](docs/benchmarks.md) (`criterion`) |
+| **Rearmado TCP acotado (en orden / 50 % OOO)** | **50.73 M / 14.53 M segs/s** | [`docs/benchmarks.md`](docs/benchmarks.md) (`criterion`) |
+| **Pipeline completo en vivo (`--detect`, 72 h / 53,695 pkts)** | **667 kpps · 0 descartes · 6 B pico OOO** | [`evals/digital_twin_report.json`](evals/digital_twin_report.json) |
+| **Decodificación paralela por shard (`--workers 4`)** | **828 kpps · 0 descartes** | [`evals/digital_twin_report.json`](evals/digital_twin_report.json) |
+| **Evaluación 24 h Gemelo Digital (20 eventos, 5 protocolos OT)** | **Recall 1.00 · Precisión 1.00 · MTTD ≤ 1.0 s** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
+| **Falsos positivos en 24 h y 72 h (turnos + mantenimiento + ruido TCP 5 %)** | **0 falsos positivos / día** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
+| **Cobertura Modbus V1.1b3 + Oráculo `sawp-modbus 0.14`** | **100 % (19/19 FCs públicos) · 0 discrepancias** | [`docs/differential_triage.md`](docs/differential_triage.md) |
+| **Stress test acotado (102,400 segs / 64 flujos con OOO y retransmisión)** | **0 pánicos · memoria ≤ techo configurado** | [`crates/cli/tests/pilot_e2e.rs`](crates/cli/tests/pilot_e2e.rs) |
+| **Suite total del workspace (12 crates)** | **64/64 pruebas verdes · 0 warnings clippy** | `cargo test --workspace` |
+
+---
+
+## Arquitectura del Sistema
+
+```mermaid
+flowchart LR
+    subgraph PLANT["Planta Industrial / Gemelo Digital (ot-plant-sim)"]
+        direction TB
+        L4["Purdue L4 · Enterprise IT\nOffice PC · IT Scanner"]
+        L3["Purdue L3 · OT DMZ\nG3 Gateway (solo lectura) · HMI"]
+        L1["Purdue L1 · Celda A (PLCs)\nModbus :502 · S7 :102 · ENIP :44818\nOPC UA :4840 · BACnet :47808"]
+        L3 -->|"Conduit C-DMZ-READ"| L1
+        L4 -.->|"Cruce no autorizado"| L1
+    end
+
+    TAP(("TAP Pasivo\nNIC sin IP/ARP"))
+    subgraph SENSOR["Sensor Pasivo G4 (ot-monitor · CAP_NET_RAW)"]
+        CAP["ot-capture\nlibpcap solo lectura\n+ contadores de descarte"]
+        FLOW["ot-flow\nMAC OUI · DPI · Rearmado TCP acotado"]
+        PROTO["Decoders Zero-Copy (#![forbid(unsafe_code)])\nModbus · OPC UA · S7comm · ENIP · BACnet"]
+        ENGINE["Motor de Detección\nInventario · Línea base · Correlator\nReglas ATT&CK · Dedup · IEC 62443"]
+        OUT["Salida OCSF + Resiliencia\nJSONL Rotado · Syslog RFC 5424 + DiskSpool\nFirmas Ed25519 · chronyc NTP"]
+        CAP --> FLOW --> PROTO --> ENGINE --> OUT
+    end
+
+    SIEM["SIEM\nOpenSearch / Wazuh"]
+    FLEET["ot-fleet-server (axum)\nSalud de Flota · Riesgo · Dashboard :8080"]
+    G1G2["Integraciones\nG1 (CMMS solo lectura) · G2 (Diagnóstico)"]
+
+    L1 --- TAP
+    TAP -->|"Solo RX"| CAP
+    OUT -->|"NIC de Gestión"| SIEM
+    OUT -->|"Heartbeats + OCSF"| FLEET
+    FLEET -.->|"Contratos solo lectura"| G1G2
 ```
 
 ---
 
-## Rendimiento medido (`criterion`)
+## Cobertura de Protocolos OT y Mapeo MITRE ATT&CK for ICS
 
-Detalles completos en [`docs/benchmarks.md`](docs/benchmarks.md).
+| Protocolo | Puerto / Transporte | Qué decodifica (zero-copy, `#![forbid(unsafe_code)]`) | Detecciones y Técnicas ATT&CK |
+|---|---|---|---|
+| **Modbus/TCP** | TCP `502` (+ DPI) | 100 % de los 19 FCs públicos V1.1b3, excepciones, `MBAP` estricto, correlación Request↔Response (latencia + spoofing) | `T0855`, `T0836`, `T0846`, `T0888`, `T0816`, `T0814`, `T0856` + `R-G3-001` (escritura desde gateway de solo lectura) |
+| **OPC UA** | TCP `4840` (+ DPI) | Transporte binario UACP (`HEL`, `ACK`, `ERR`, `RHE`, `OPN`, `MSG`, `CLO`), política criptográfica, huella SHA-256 de certificado y servicios en claro (`Read`/`Write`/`Call`) | `T0830` (`SecurityMode None`, `Basic128Rsa15`, `Basic256`, cambio de certificado), `T0846`, `T0855`, `T0836` |
+| **Siemens S7comm** | TCP `102` (+ DPI) | TPKT + COTP + S7 (`ReadVar`, `WriteVar`, `RequestDownload`, `DownloadBlock`, `PlcControl`, `PlcStop`) | `T0843` (Program Download), `T0816` (PLC Stop), `T0858`, `T0836` |
+| **Rockwell EtherNet/IP (CIP)** | TCP `44818` (+ DPI) | Encapsulation + CPF + servicios CIP (`ReadTag`, `WriteTag`, `ReadModifyWriteTag`, `Reset`, `Start`, `Stop`) | `T0836` (WriteTag), `T0816` (Reset/Stop) |
+| **BACnet/IP (HVAC/BMS)** | UDP `47808` | BVLC + NPDU + APDU (`ReadProperty`, `WriteProperty`, `ReinitializeDevice`, `DeviceCommunicationControl`, `Who-Is`) | `T0816` (ReinitializeDevice), `T0813` (DeviceCommsControl), `T0836`, `T0846` |
+| **IEC 62443-3-2** | Inter-zona | Zonas, subnets CIDR, conduits permitidos, obligatoriedad de cifrado y prohibición de escrituras | `T0886` (`R-IEC-001`: conduit no definido, protocolo prohibido, tráfico sin cifrar, escritura en conduit read-only) |
+
+> Sobre el compromiso entre **visibilidad y cifrado en OPC UA**, consulta el informe técnico completo en [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
+
+---
+
+## Resultados Detallados de Evaluación y Benchmarks
+
+### 1. Emulación de Planta Industrial 24 h y 72 h (`ot-plant-sim` → `ot-monitor`)
+
+La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hidráulica**, **Horno de curado PID**, **Banda transportadora** y **Chiller HVAC**) a lo largo de 3 turnos diarios, ventanas de mantenimiento aprobadas (`CHG-2026-0412`), excepciones transitorias aisladas, ruido TCP real (segmentación, OOO y retransmisiones), fallas operativas y una cadena completa de ataques:
+
+| Corrida | Paquetes | Ruido TCP rearmado | Eventos OT | Falsos Positivos | Recall | Precisión | MTTD | Tiempo total (`--release`) | Throughput |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Planta 24 h (20 eventos: 3 normales/mant., 4 fallas, 13 ataques)** | `11,997` | `169` eventos (3 %) | `11,785` | **0** | **1.00** (16/16) | **1.00** | **≤ 1.0 s** | `174.5 ms` | `69 kpps` |
+| **Soak 72 h (`--detect` completo, 5 % ruido TCP)** | `53,695` | `1,292` eventos (`5,448 B` retrans.) | `52,374` | **0** | **1.00** (5/5) | **1.00** | **≤ 1.0 s** | `80.5 ms` | **667 kpps** |
+| **Soak 72 h (`--workers 1` decodificación raw)** | `53,673` | `1,292` eventos (`6 B` pico OOO) | `52,365` | — | — | — | — | `70.2 ms` | **765 kpps** |
+| **Soak 72 h (`--workers 4` paralelo por shard de flujo)** | `53,673` | `1,292` eventos (`6 B` pico OOO) | `52,365` | — | — | — | — | `64.8 ms` | **828 kpps** |
+
+**Desglose de escenarios verificados en la corrida de 24 h ([`config/plant_timeline_24h.yaml`](config/plant_timeline_24h.yaml)):**
+
+| Categoría | Evento / Escenario | Regla esperada | Técnica ATT&CK | Resultado | Impacto físico emulado |
+|---|---|---|---|---|---|
+| Normal / Mant. | 2 escrituras de ingeniería dentro de `CHG-2026-0412` | *Suprimida* | — | **0 FP** (auditoría registrada) | Setpoint prensa `190 → 185 bar` |
+| Normal / Ruido | Excepción aislada `ServerDeviceBusy (0x06)` | *Ninguna* | — | **0 FP** (bajo umbral ráfaga) | Nominal |
+| Falla operativa | Estancamiento PLC-1 (latencia `2 ms → 350 ms`) | Correlator | — | **Detectado** (`avg_mb_latency_ms` sube a `3.14 ms`) | Latencia degradada |
+| Falla operativa | Escaneo IT accidental sobre VLAN OT | `R-MOD-006` + `R-MOD-005` + `R-IEC-001` | `T0846` | **TP** | Tráfico anómalo |
+| Falla operativa | Pérdida de paquete en switch SPAN | `R-MOD-008` (`tcp_stream_gap`) | — | **TP** | Hueco reportado |
+| Falla operativa | Tormenta de reintentos HMI (58 lecturas / 2 s) | `R-MOD-007` | `T0814` | **TP** | Sobrecarga PLC-1 |
+| Ataque (Recon) | Modbus FC 43 MEI + BACnet `Who-Is` | `R-MOD-002`, `R-BAC-001` | `T0846` / `T0888` | **TP** | — |
+| Ataque (Tamper) | Escritura no autorizada de prensa (`290 bar`) desde IT | `R-MOD-001` + `R-IEC-001` | `T0855` / `T0836` | **TP** | **`PressOverPressure`** |
+| Ataque (Política) | Escritura de ingeniería fuera de ventana | `R-MOD-004` | `T0836` | **TP** | Cambio no aprobado |
+| Ataque (G3) | Escritura originada en Gateway G3 de solo lectura | `R-G3-001` | `T0855` | **TP (Critical)** | Violación de diseño G3 |
+| Ataque (OPC UA) | `SecurityPolicy#None` + `WriteRequest` / `Basic128Rsa15` + cert cambiado | `R-OPC-001`, `002`, `003`, `005` | `T0830` / `T0855` | **TP** | Canal degradado |
+| Ataque (Impacto) | Siemens S7 `RequestDownload` + `PLC Stop` | `R-S7-001` + `R-IEC-001` | `T0843` / `T0816` | **TP (Critical)** | **`Plc2Stopped`** (horno enfría) |
+| Ataque (Impacto) | Rockwell CIP `WriteTag` + `Reset` | `R-ENIP-001` + `R-IEC-001` | `T0836` / `T0816` | **TP (Critical)** | **`Plc3Stopped`** (banda detenida) |
+| Ataque (Impacto) | BACnet `WriteProperty` + `ReinitializeDevice` | `R-BAC-001` + `R-IEC-001` | `T0836` / `T0816` | **TP** | **`BmsCommsDisabled` + `ChillerOutOfSpec`** |
+| Ataque (Impacto) | Modbus FC `0x08` Restart + Malformados + DoS Flood | `R-MOD-003`, `008`, `007` | `T0816` / `T0855` / `T0814` | **TP** | **`Plc1Stopped`** |
+
+### 2. Microbenchmarks de Parser y Rearmado TCP (`criterion 0.8.2`)
 
 | Benchmark | Latencia media | Throughput |
 |---|---:|---:|
@@ -56,60 +124,86 @@ Detalles completos en [`docs/benchmarks.md`](docs/benchmarks.md).
 | `tcp_reassembly/in_order_1000_segments` | **19.71 µs** | **50.73 M segs/s** |
 | `tcp_reassembly/out_of_order_pairs_1000_segments` | **68.84 µs** | **14.53 M segs/s** |
 
-## Evaluación de detección (Compuerta de CI)
+### 3. Compuerta de Evaluación de 5 Escenarios Etiquetados (F4 · [`evals/REPORT.md`](evals/REPORT.md))
 
-Reporte completo en [`evals/REPORT.md`](evals/REPORT.md) y [`evals/latest_report.json`](evals/latest_report.json).
-Tasa de falsos positivos en 24 h de operación normal: **0 / día**.
-
-| Escenario | MITRE ATT&CK for ICS | Precisión | Recall | MTTD |
-|---|---|---:|---:|---:|
-| `S1_discovery_fc43` | T0846 / T0888 | 1.00 | 1.00 | < 1.0 s |
-| `S2_unauthorized_setpoint_write` | T0855 / T0836 | 1.00 | 1.00 | < 1.0 s |
-| `S3_remote_restart_fc08` | T0816 | 1.00 | 1.00 | < 1.0 s |
-| `S4_opcua_insecure_none_write` | T0830 / T0855 | 1.00 | 1.00 | < 1.0 s |
-| `S5_modbus_flood_dos` | T0814 | 1.00 | 1.00 | 1.0 s |
+| Escenario | ATT&CK for ICS | Corridas | Precisión | Recall | MTTD |
+|---|---|---:|---:|---:|---:|
+| `S1_discovery_fc43` | `T0846` / `T0888` | 10 | 1.00 | 1.00 | < 1.0 s |
+| `S2_unauthorized_setpoint_write` | `T0855` / `T0836` | 10 | 1.00 | 1.00 | < 1.0 s |
+| `S3_remote_restart_fc08` | `T0816` | 10 | 1.00 | 1.00 | < 1.0 s |
+| `S4_opcua_insecure_none_write` | `T0830` / `T0855` | 10 | 1.00 | 1.00 | < 1.0 s |
+| `S5_modbus_flood_dos` | `T0814` | 5 | 1.00 | 1.00 | 1.0 s |
 
 ---
 
-## Uso rápido
+## Estructura del Workspace (12 Crates)
+
+```text
+crates/
+  capture/        # Frontera libpcap offline/live con contadores de descarte visibles (única crate con FFI)
+  flow/           # #![forbid(unsafe_code)] · L2 MAC/VLAN, IPv4/IPv6, TCP/UDP, DPI ligero y rearmado TCP acotado
+  proto-modbus/   # #![forbid(unsafe_code)] · decoder zero-copy Modbus/TCP (100 % FCs públicos + excepciones)
+  proto-opcua/    # #![forbid(unsafe_code)] · decoder zero-copy OPC UA UACP + analizador de políticas + evals F4
+  proto-ot-extra/ # #![forbid(unsafe_code)] · decoders zero-copy S7comm (TCP 102), EtherNet/IP CIP (TCP 44818), BACnet/IP (UDP 47808)
+  events/         # #![forbid(unsafe_code)] · esquema normalizado + timestamps RFC 3339 UTC
+  detect/         # #![forbid(unsafe_code)] · inventario pasivo (MAC OUI), línea base, correlator, dedup, reglas ATT&CK y OCSF
+  ops/            # #![forbid(unsafe_code)] · firmas Ed25519 + rollback, flota, chronyc NTP, SIEM rotado/Syslog + DiskSpool
+  iec62443/       # #![forbid(unsafe_code)] · zonas/conduits IEC 62443-3-2, mapeo 3-3, puntaje de riesgo y contratos G1/G2/G3
+  fleet-server/   # #![forbid(unsafe_code)] · plano de control `axum` + dashboard web embebido + panel del gemelo digital
+  plant-sim/      # #![forbid(unsafe_code)] · gemelo digital de planta (física, .pcap 24h/72h, servidores OT vivos e inyector HTTP)
+  cli/            # #![forbid(unsafe_code)] · binario `ot-monitor` (modo raw paralelo, modo piloto multiprotocolo y modo shadow)
+config/           # Reglas YAML, registro aprobado, ventanas de cambio, modelo IEC 62443 y guiones 24h/72h
+deploy/           # systemd endurecido (CAP_NET_RAW), Dockerfile musl, docker-compose.lab.yml, NIC sin IP y chrony NTS
+docs/             # ADRs (401–404), benchmarks, triage diferencial, runbooks e informe técnico OPC UA
+evals/            # Reportes versionados (`latest_report.json`, `digital_twin_report.json`, `REPORT.md`)
+fuzz/             # Targets `cargo-fuzz` + `arbitrary` y corpus semilla
+tests/fixtures/   # Capturas `.pcap` deterministas (segmentación 2/3, multi-PDU, OOO/retransmisión, malformados, piloto 5 protocolos)
+```
+
+---
+
+## Inicio Rápido
 
 ```bash
-# 1. Ejecutar toda la suite (unitarias, proptest, sawp-modbus, evals F4, piloto E2E 5 protocolos, stress 100k segs, fleet API)
+# 1. Ejecutar toda la suite (64 pruebas: unitarias, proptest, sawp-modbus, evals F4, piloto E2E 5 protocolos,
+#    gemelo digital 24h + soak 72h, stress 102k segs y API de fleet-server)
 cargo test --workspace
 
-# 2. Verificar formato y clippy estricto
+# 2. Verificar formato y lint estricto
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 3. Modo piloto multiprotocolo (Modbus + OPC UA + S7comm + EtherNet/IP + BACnet/IP + MAC OUI + IEC 62443 + SIEM)
-cargo run -p ot-monitor -- \
-  --pcap tests/fixtures/pilot_multi_protocol.pcap \
+# 3. Simular 24 horas completas de planta a .pcap + truth.jsonl (< 1 s) y analizarlas con ot-monitor
+cargo run --release -p ot-plant-sim -- \
+  --mode pcap \
+  --timeline config/plant_timeline_24h.yaml \
+  --out-pcap /tmp/plant_24h.pcap \
+  --out-truth /tmp/plant_24h.truth.jsonl
+
+cargo run --release -p ot-monitor -- \
+  --pcap /tmp/plant_24h.pcap \
   --detect \
   --registry config/registry_lab.yaml \
   --rules config/rules/modbus_default.yaml \
+  --change-windows config/change_windows.yaml \
   --iec62443 config/iec62443_plant.yaml \
   --alerts-out /tmp/g4-alerts.jsonl \
   --inventory-out /tmp/g4-inventory.json
 
-# 4. Modo shadow / calibración de primera semana (aprende línea base sin disparar alertas al SOC)
-cargo run -p ot-monitor -- \
-  --pcap tests/fixtures/pilot_multi_protocol.pcap \
+# 4. Modo shadow / calibración (primera semana de piloto: aprende inventario y línea base con 0 alertas al SOC)
+cargo run --release -p ot-monitor -- \
+  --pcap /tmp/plant_24h.pcap \
   --shadow \
   --registry config/registry_lab.yaml \
   --learn-baseline-out /tmp/cell-a-baseline.yaml
 
-# 5. Consola de flota y dashboard web embebido (http://127.0.0.1:8080)
-cargo run -p ot-fleet-server
-
-# 6. Gemelo digital de planta industrial (24 h deterministas a .pcap + truth.jsonl en < 1 s)
-cargo run -p ot-plant-sim -- --mode pcap --timeline config/plant_timeline_24h.yaml --out-pcap /tmp/plant_24h.pcap --out-truth /tmp/plant_24h.truth.jsonl
-
-# 7. Gemelo digital en tiempo real (5 servidores OT vivos + física 1 Hz + inyector HTTP en :8090)
+# 5. Laboratorio vivo (5 servidores OT + física a 1 Hz + inyector HTTP :8090 + Dashboard web :8080)
 cargo run -p ot-plant-sim -- --mode live
-# O levantar todo el laboratorio aislado con Docker:
+cargo run -p ot-fleet-server
+# O levantar todo aislado en Docker:
 docker compose -f deploy/docker-compose.lab.yml up --build
 
-# 8. Captura pasiva en vivo sobre interfaz sin IP (Linux con CAP_NET_RAW)
+# 6. Despliegue pasivo en Linux sobre NIC de captura sin IP (requiere solo CAP_NET_RAW)
 sudo ./deploy/scripts/setup-capture-nic.sh eth1
 ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
   --registry /etc/ot-monitor/registry.yaml \
@@ -119,14 +213,34 @@ ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
 
 ---
 
-## Roadmap completado
+## Límites de Seguridad y Legales
 
-- [x] **F0 (`v0.0-university`)**: Prototipo básico leyendo `.pcap` en puerto 502 (1 PDU por paquete).
-- [x] **F1 (`v0.1.0-f1`)**: ADRs 401–404, `#![forbid(unsafe_code)]`, parser Modbus/TCP zero-copy (100 % FCs públicos), rearmado TCP acotado, `proptest` y fixtures `.pcap`.
-- [x] **F2 (`v0.2.0-f2`)**: Targets `cargo-fuzz` + `arbitrary`, pruebas diferenciales contra `sawp-modbus` y `tshark`, captura en vivo con contadores de descarte, pipeline paralelo por flujo, `deny.toml`, CI (Miri/audit/SBOM) y benchmarks `criterion`.
-- [x] **F3 (`v0.3.0-f3`)**: Inventario pasivo con OUI conciliado contra registro YAML, línea base por zona y ventanas de mantenimiento, motor declarativo de reglas ATT&CK for ICS y alertas OCSF (JSON + RFC 5424 Syslog).
-- [x] **F4 (`v0.4.0-f4`)**: Decoder zero-copy OPC UA binario (`HEL`/`ACK`/`OPN`/`MSG`/`CLO`), detección de `SecurityMode::None` / políticas obsoletas / cambio de certificado, 5 escenarios de ataque y compuerta de evaluación en CI.
-- [x] **F5 (`v0.5.0-f5`)**: systemd endurecido (`CAP_NET_RAW`), Dockerfile musl, script de NIC pasiva sin IP, actualizaciones firmadas Ed25519 con rollback automático, telemetría de flota + NTP autenticado, retención/borrado y runbooks.
-- [x] **F6 (`v1.0.0-f6`)**: Zonas y conduits IEC 62443-3-2 como código, mapeo IEC 62443-3-3, puntaje de riesgo por activo, contratos de integración con G1/G2/G3 e informe técnico ([`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md)).
-- [x] **v2.0 Pilot-Ready (`v2.0.0-pilot-ready`)**: Cableado completo del binario `ot-monitor` (5 protocolos OT: Modbus/TCP, OPC UA, S7comm, EtherNet/IP CIP, BACnet/IP), propagación real de MAC OUI + DPI ligero, correlator Modbus Request↔Response, deduplicación de alertas, modo shadow, `RotatedJsonlSink` + `SyslogSiemClient` con `DiskSpool`, `chronyc` tracking, `SIGINT`/`SIGTERM`, consola web `ot-fleet-server` (`axum`), prueba E2E multiprotocolo y stress test de 102,400 segmentos acotados.
-- [x] **v2.1 Digital Twin Plant (`v2.1.0-plant-twin`)**: Gemelo digital de planta industrial ([`crates/plant-sim`](crates/plant-sim/src/lib.rs)) con física de 4 subsistemas (prensa, horno PID, banda, chiller), turnos, ventanas de mantenimiento, ruido TCP real, fallas operativas y kill-chain ATT&CK; síntesis 24 h/72 h + evaluación automática en CI (**recall 1.00, 0 falsos positivos, MTTD ≤ 1 s**), servidores OT vivos, inyector HTTP en dashboard y [`deploy/docker-compose.lab.yml`](deploy/docker-compose.lab.yml).
+- **Solo modo pasivo:** Este software no transmite paquetes hacia la red monitoreada, no escanea ni sondea PLCs y no opera *inline*. La interfaz de captura debe configurarse sin dirección IP ni ARP ([`deploy/scripts/setup-capture-nic.sh`](deploy/scripts/setup-capture-nic.sh)).
+- **Autorización por escrito:** No conectes este sensor a ninguna red que no sea tu laboratorio sin autorización escrita del dueño de la red (alcance, segmentos, fechas, retención y destrucción de datos; en México, arts. 211 bis 1 y ss. del Código Penal Federal).
+- **Minimización de datos (LFPDPPP y secreto industrial):** Guarda únicamente metadatos de protocolo (sin cargas completas de proceso), cifra en reposo y emite constancia verificable de borrado al finalizar pilotos ([`crates/ops/src/retention.rs`](crates/ops/src/retention.rs)).
+- **Uso estrictamente defensivo:** Sin herramientas ofensivas reutilizables ni guías de evasión; el gemelo digital opera únicamente en redes locales aisladas.
+
+---
+
+## Documentación Técnica y ADRs
+
+- **Decisiones de arquitectura:** [ADR-401](docs/adr/ADR-401-zero-copy-modbus-parser.md) (parser propio vs. `sawp`/Zeek) · [ADR-402](docs/adr/ADR-402-forbid-unsafe-parsing.md) (`#![forbid(unsafe_code)]`) · [ADR-403](docs/adr/ADR-403-bounded-tcp-reassembly.md) (rearmado TCP acotado) · [ADR-404](docs/adr/ADR-404-errors-as-security-events.md) (errores como eventos de seguridad).
+- **Verificación y rendimiento:** [`docs/benchmarks.md`](docs/benchmarks.md) · [`docs/differential_triage.md`](docs/differential_triage.md) · [`evals/REPORT.md`](evals/REPORT.md) · [`evals/digital_twin_report.json`](evals/digital_twin_report.json).
+- **Operación e informes:** [`docs/runbooks/README.md`](docs/runbooks/README.md) · [`docs/runbooks/alert_runbooks.md`](docs/runbooks/alert_runbooks.md) · [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
+
+---
+
+## Evolución Versionada (Tags)
+
+| Tag | Hito |
+|---|---|
+| `v0.0-university` | **F0**: prototipo `.pcap` puerto 502 (1 PDU por paquete). |
+| `v0.1.0-f1` | **F1**: ADRs 401–404, `#![forbid(unsafe_code)]`, Modbus zero-copy (100 % FCs públicos), rearmado TCP acotado, `proptest` y fixtures `.pcap`. |
+| `v0.2.0-f2` | **F2**: `cargo-fuzz` + `arbitrary`, pruebas diferenciales (`sawp-modbus` / `tshark`), captura en vivo con descartes visibles, sharding paralelo, CI (Miri/deny/SBOM) y `criterion`. |
+| `v0.3.0-f3` | **F3**: inventario pasivo con OUI, línea base por zona, ventanas de mantenimiento, reglas declarativas ATT&CK for ICS y alertas OCSF/Syslog. |
+| `v0.4.0-f4` | **F4**: decoder zero-copy OPC UA binario, detección de `SecurityMode None` / políticas obsoletas / cambio de certificado y compuerta de evaluación de 5 escenarios. |
+| `v0.5.0-f5` | **F5**: despliegue endurecido (`systemd` `CAP_NET_RAW`, `Dockerfile` musl, NIC pasiva, `chrony` NTS), firmas Ed25519 con rollback, telemetría de flota y runbooks. |
+| `v1.0.0-f6` | **F6**: zonas/conduits IEC 62443-3-2, mapeo IEC 62443-3-3, puntaje de riesgo por activo, contratos G1/G2/G3 e informe técnico OPC UA. |
+| `v2.0.0-pilot-ready` | Cableado completo de `ot-monitor`, 5 protocolos OT (`Modbus`, `OPC UA`, `S7comm`, `EtherNet/IP`, `BACnet/IP`), MAC OUI + DPI, correlator, dedup, `DiskSpool`, consola `ot-fleet-server` y stress 102k segmentos. |
+| `v2.1.0-plant-twin` | Gemelo digital de planta industrial (`ot-plant-sim`): física de 4 procesos, síntesis 24 h, servidores OT vivos, inyector HTTP en dashboard y Docker Lab. |
+| `v2.2.0-verified-benchmarks` | Escenarios ampliados (excepción `ServerDeviceBusy`, tormenta HMI, BACnet `Who-Is`, soak continuo 72 h / 53.7k paquetes a 667–828 kpps) y reporte completo de resultados en `README.md`. |

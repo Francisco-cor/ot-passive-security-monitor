@@ -524,6 +524,37 @@ pub fn synthesize_plant_pcap(
                     gap_flow.c2s(&mut pcap, inc_ts, 105_000, &after)?;
                     gap_flow.close(&mut pcap, inc_ts, 110_000)?;
                 }
+                IncidentKind::TransientPlcBusyException => {
+                    // Single isolated ServerDeviceBusy (0x06) response: below exception-burst threshold -> 0 alerts!
+                    tx_id = tx_id.wrapping_add(1).max(1);
+                    let req = mbap_frame(tx_id, 1, &[0x03, 0x00, 0x00, 0x00, 0x0A]);
+                    let busy = mbap_frame(tx_id, 1, &[0x83, 0x06]);
+                    g3_flow.c2s(&mut pcap, inc_ts, 100_000, &req)?;
+                    g3_flow.s2c(&mut pcap, inc_ts, 105_000, &busy)?;
+                }
+                IncidentKind::HmiRetryStorm { packet_count } => {
+                    for i in 0..*packet_count {
+                        tx_id = tx_id.wrapping_add(1).max(1);
+                        let req = mbap_frame(tx_id, 1, &[0x03, 0x00, 0x00, 0x00, 0x05]);
+                        let delta_s = i64::from(i / 35);
+                        let delta_us = u32::from(i % 35) * 10_000;
+                        eng_flow.c2s(&mut pcap, inc_ts + delta_s, 180_000 + delta_us, &req)?;
+                    }
+                }
+                IncidentKind::BacnetWhoIsDiscovery => {
+                    // Unconfirmed-Request (0x10), Who-Is (0x08) over BACnet/IP UDP 47808
+                    let who_is = [0x81u8, 0x0B, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08];
+                    let p = eth_ipv4_udp(
+                        MAC_OFFICE,
+                        MAC_BMS_BACNET,
+                        IP_OFFICE,
+                        47808,
+                        IP_BMS,
+                        47808,
+                        &who_is,
+                    );
+                    pcap.write_packet(inc_ts, 100_000, &p)?;
+                }
                 IncidentKind::ModbusDiscoveryFc43 => {
                     tx_id = tx_id.wrapping_add(1).max(1);
                     let mei = mbap_frame(tx_id, 1, &[0x2B, 0x0E, 0x01, 0x00]);

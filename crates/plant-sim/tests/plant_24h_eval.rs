@@ -219,6 +219,95 @@ fn full_24h_emulated_plant_digital_twin_eval_gate() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn seventy_two_hour_soak_emulation_zero_false_positives_and_full_recall() {
+    let timeline =
+        PlantTimeline::from_yaml(include_str!("../../../config/plant_timeline_72h_soak.yaml"))
+            .unwrap();
+
+    let dir = std::env::temp_dir().join("g4_plant_72h_soak");
+    let _ = std::fs::remove_dir_all(&dir);
+    let pcap_path = dir.join("plant_72h.pcap");
+    let truth_path = dir.join("plant_72h.truth.jsonl");
+
+    let synth = synthesize_plant_pcap(&timeline, 2026, &pcap_path, &truth_path).unwrap();
+    assert!(
+        synth.packets_written >= 50_000,
+        "expected >= 50k packets over 72h soak, got {}",
+        synth.packets_written
+    );
+    assert!(
+        synth.tcp_noise_events >= 1_000,
+        "expected >= 1,000 noisy TCP events at 5% noise rate, got {}",
+        synth.tcp_noise_events
+    );
+
+    let reg = AssetRegistry::from_yaml(include_str!("../../../config/registry_lab.yaml")).unwrap();
+    let rules =
+        RuleSet::from_yaml(include_str!("../../../config/rules/modbus_default.yaml")).unwrap();
+    let cal = ChangeWindowCalendar::from_yaml(include_str!("../../../config/change_windows.yaml"))
+        .unwrap();
+    let iec = NetworkModel::from_yaml(include_str!("../../../config/iec62443_plant.yaml")).unwrap();
+
+    let mut engine = PilotEngine::new(PilotEngineConfig {
+        sensor: "sensor-soak-72h".to_owned(),
+        zone: "cell-a".to_owned(),
+        shadow_mode: false,
+        dedup_window_secs: 0,
+        learning_end_secs: None,
+        registry: reg,
+        rules,
+        baselines: vec![learned_cell_a_baseline()],
+        calendar: cal,
+        iec62443_model: Some(iec),
+        opcua_policy: Default::default(),
+    });
+
+    let mut alerts = Vec::new();
+    let stats = run_pilot_pcap(&pcap_path, None, FlowConfig::default(), &mut engine, |a| {
+        alerts.push(a);
+    })
+    .unwrap();
+    assert!(stats.modbus_events >= 50_000);
+
+    let incident_windows: Vec<(i64, i64)> = synth
+        .truth_records
+        .iter()
+        .filter(|t| t.expected_rule_id.is_some())
+        .map(|t| (t.ts_secs - 1, t.ts_secs + 5))
+        .collect();
+
+    let fps = alerts
+        .iter()
+        .filter(|a| {
+            !incident_windows
+                .iter()
+                .any(|(lo, hi)| a.time_epoch_secs >= *lo && a.time_epoch_secs <= *hi)
+        })
+        .count();
+    assert_eq!(fps, 0, "72h soak must produce 0 false positives");
+
+    for tr in synth
+        .truth_records
+        .iter()
+        .filter(|t| t.expected_rule_id.is_some())
+    {
+        let rule = tr.expected_rule_id.as_deref().unwrap();
+        assert!(
+            alerts.iter().any(|a| {
+                a.rule_id == rule
+                    && a.time_epoch_secs >= tr.ts_secs
+                    && a.time_epoch_secs <= tr.ts_secs + 5
+            }),
+            "72h soak missed incident {} expecting {}",
+            tr.id,
+            rule
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn live_modbus_handler_and_http_scenario_injector_work_end_to_end() {
     let plant = LivePlant::new(1_700_000_000, 99);

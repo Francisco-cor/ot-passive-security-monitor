@@ -1,8 +1,8 @@
-# Performance Benchmarks Report (F2)
+# Performance Benchmarks Report (F2 & v2.2 End-to-End)
 
-Measured with `criterion 0.8.2` (`cargo bench --workspace`) in release mode (`rustc 1.96.0`, Apple Silicon macOS host, single-core microbenchmarks).
+Measured in release mode (`rustc 1.96.0`, Apple Silicon macOS host).
 
-## Isolated Parser & Stream Reassembly Throughput
+## 1. Isolated Parser & Stream Reassembly (`criterion 0.8.2`)
 
 | Benchmark | Mean latency | Throughput | Notes |
 |---|---:|---:|---|
@@ -12,12 +12,25 @@ Measured with `criterion 0.8.2` (`cargo bench --workspace`) in release mode (`ru
 | `tcp_reassembly/in_order_1000_segments` | **19.71 µs** | **50.73 M segs/s** | Bounded `TcpStreamReassembler`, 64 B payloads |
 | `tcp_reassembly/out_of_order_pairs_1000_segments` | **68.84 µs** | **14.53 M segs/s** | Every pair reversed (50 % OOO buffered in `BTreeMap`) |
 
-## Key Takeaways
+## 2. Full-Pipeline End-to-End Throughput (72-Hour Emulated Plant `.pcap`, Release Binary)
 
-- Zero-copy Modbus decoding sits well below 10 ns/frame, leaving >99 % CPU headroom on edge hardware (e.g., Raspberry Pi 5 / industrial mini-PC) even under bursty OT loads.
-- Flow-sharded parallelism (`--workers N`, hashing canonical 5-tuple `FlowKey`) scales linearly across cores while preserving strict per-flow ordering and surfacing `kernel_drops`, `if_drops`, and `app_drops` counters explicitly on every run.
-- Reproducible via:
-  ```bash
-  cargo bench -p ot-proto-modbus --bench modbus_bench
-  cargo bench -p ot-flow --bench reassembly_bench
-  ```
+Input: `53,695 packets` (`4.61 MiB`, `25,920` normal polls, `1,292` noisy TCP events including split PDUs, out-of-order delivery, and `5,448 B` retransmissions, plus 9 labeled maintenance/fault/attack incidents). Measurements include process startup, YAML config parsing, and libpcap disk I/O.
+
+| Mode | Wall-clock time | Sustained throughput | Drops | Peak OOO RAM |
+|---|---:|---:|---:|---:|
+| `ot-monitor --detect` (full 5-proto + rules + dedup + IEC 62443 + MAC OUI) | **80.5 ms** | **667 kpps** | **0** | **6 B** |
+| `ot-monitor --workers 1` (raw decode + TCP reassembly) | **70.2 ms** | **765 kpps** | **0** | **6 B** |
+| `ot-monitor --workers 4` (flow-sharded parallel workers) | **64.8 ms** | **828 kpps** | **0** | **6 B** |
+
+## Reproducing
+
+```bash
+# Microbenchmarks
+cargo bench -p ot-proto-modbus --bench modbus_bench
+cargo bench -p ot-flow --bench reassembly_bench
+
+# Full 72-hour digital twin throughput
+cargo build --release -p ot-plant-sim -p ot-monitor
+./target/release/ot-plant-sim --mode pcap --timeline config/plant_timeline_72h_soak.yaml --out-pcap /tmp/plant_72h.pcap --out-truth /tmp/plant_72h.truth.jsonl --seed 2026
+./target/release/ot-monitor --pcap /tmp/plant_72h.pcap --detect --registry config/registry_lab.yaml --rules config/rules/modbus_default.yaml --change-windows config/change_windows.yaml --iec62443 config/iec62443_plant.yaml > /dev/null
+```
