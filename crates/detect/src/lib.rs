@@ -4,6 +4,8 @@
 //! declarative MITRE ATT&CK for ICS rule engine, and OCSF SIEM alerts.
 
 pub mod baseline;
+pub mod correlator;
+pub mod dedup;
 pub mod inventory;
 pub mod ocsf;
 pub mod rules;
@@ -12,6 +14,8 @@ pub use baseline::{
     BaselineLearner, ChangeWindow, ChangeWindowCalendar, PairBaseline, SuppressionRecord,
     ZoneBaseline,
 };
+pub use correlator::{CorrelationResult, TransactionCorrelator};
+pub use dedup::AlertDeduplicator;
 pub use inventory::{
     ApprovedAsset, AssetRegistry, AssetRole, InventoryDiff, ObservedAsset, PassiveInventory,
     lookup_oui_vendor,

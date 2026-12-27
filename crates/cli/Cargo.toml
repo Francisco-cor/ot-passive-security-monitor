@@ -7,9 +7,18 @@ description = "CLI for passive OT security monitoring (pcap -> TCP reassembly ->
 
 [dependencies]
 clap.workspace = true
+ctrlc.workspace = true
+hex.workspace = true
+ed25519-dalek.workspace = true
 ot-capture.workspace = true
+ot-detect.workspace = true
 ot-events.workspace = true
 ot-flow.workspace = true
+ot-iec62443.workspace = true
+ot-ops.workspace = true
 ot-proto-modbus.workspace = true
+ot-proto-opcua.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
 thiserror.workspace = true

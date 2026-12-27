@@ -75,6 +75,10 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     ModbusTcp,
+    OpcUa,
+    S7Comm,
+    EtherNetIp,
+    BacnetIp,
 }
 
 /// Structured malformed metadata attached to an event (ADR-404).

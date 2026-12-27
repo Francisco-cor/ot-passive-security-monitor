@@ -6,7 +6,10 @@ pub mod packet;
 pub mod reassembly;
 pub mod table;
 
-pub use packet::{PacketError, TcpFlags, TcpSegment, parse_tcp_packet};
+pub use packet::{
+    DetectedProtocol, PacketError, TcpFlags, TcpSegment, UdpDatagram, detect_tcp_protocol_hint,
+    format_mac, parse_tcp_packet, parse_udp_packet,
+};
 pub use reassembly::{GapReason, StreamEvent, TcpStreamReassembler};
 pub use table::{
     FlowConfig, FlowDirection, FlowEvent, FlowKey, FlowStats, FlowTable, StreamEndpoints,

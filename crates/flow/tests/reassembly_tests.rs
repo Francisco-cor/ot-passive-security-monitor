@@ -7,6 +7,8 @@ use proptest::prelude::*;
 
 fn seg<'a>(seq: u32, flags: TcpFlags, payload: &'a [u8]) -> TcpSegment<'a> {
     TcpSegment {
+        src_mac: None,
+        dst_mac: None,
         src_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
         dst_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 20)),
         src_port: 50000,

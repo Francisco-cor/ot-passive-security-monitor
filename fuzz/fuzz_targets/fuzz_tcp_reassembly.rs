@@ -31,6 +31,8 @@ fuzz_target!(|segments: Vec<FuzzSegment<'_>>| {
     for s in segments.iter().take(256) {
         ts = ts.saturating_add(i64::from(s.ts_delta));
         let seg = TcpSegment {
+            src_mac: None,
+            dst_mac: None,
             src_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
             dst_ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)),
             src_port: 40000 + (s.src_port % 8),
