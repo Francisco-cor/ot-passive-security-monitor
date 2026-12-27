@@ -22,6 +22,17 @@ Input: `53,695 packets` (`4.61 MiB`, `25,920` normal polls, `1,292` noisy TCP ev
 | `ot-monitor --workers 1` (raw decode + TCP reassembly) | **70.2 ms** | **765 kpps** | **0** | **6 B** |
 | `ot-monitor --workers 4` (flow-sharded parallel workers) | **64.8 ms** | **828 kpps** | **0** | **6 B** |
 
+## 3. High-Load & Adversarial Stress Battery (`ot_stress`, Release Binary)
+
+Full JSON output archived in [`evals/stress_report.json`](../evals/stress_report.json).
+
+| Stress Scenario | Load Profile | Throughput | Safety / Latency Result |
+|---|---|---:|---|
+| **1M-Packet Multi-Flow Soak** | `1,000,000` pkts · `256` flows · 10 % TCP noise + full `PilotEngine` | **1,737 kpps** (`1.65 M ev/s`) | `peak_ooo_bytes = 3 KiB` · `599 KB` retrans deduplicated · 0 panics |
+| **Adversarial OOM / Slowloris Attack** | `200,000` never-closing OOO 1 KiB gapped segs across `2,000` flows | **254 kpps** | **Strict cap respected (`262,144 / 262,144 B`)** · `199,488` flows evicted · `994` gaps reported |
+| **5-Protocol Fuzz Storm** | `4,000,000` corrupt/mutated parse calls across Modbus, OPC UA, S7, ENIP, BACnet | **50.87 M calls/s** | **0 panics** · **0 hangs** (`78.6 ms` total) |
+| **Live Multi-Process Sockets** | `32` concurrent clients (`16,000` Modbus RT + `800` OPC UA/S7/ENIP/BACnet + `200` HTTP) | **10,646 req/s** | **0 errors** · P50 `3.00 ms` · P95 `3.15 ms` · P99 `3.25 ms` (w/ 2 ms PLC scan delay) |
+
 ## Reproducing
 
 ```bash

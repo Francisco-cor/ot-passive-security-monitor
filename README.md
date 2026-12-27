@@ -25,7 +25,10 @@ Todas las cifras provienen de ejecuciones reales y reproducibles en este reposit
 | **Evaluación 24 h Gemelo Digital (20 eventos, 5 protocolos OT)** | **Recall 1.00 · Precisión 1.00 · MTTD ≤ 1.0 s** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
 | **Falsos positivos en 24 h y 72 h (turnos + mantenimiento + ruido TCP 5 %)** | **0 falsos positivos / día** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
 | **Cobertura Modbus V1.1b3 + Oráculo `sawp-modbus 0.14`** | **100 % (19/19 FCs públicos) · 0 discrepancias** | [`docs/differential_triage.md`](docs/differential_triage.md) |
-| **Stress test acotado (102,400 segs / 64 flujos con OOO y retransmisión)** | **0 pánicos · memoria ≤ techo configurado** | [`crates/cli/tests/pilot_e2e.rs`](crates/cli/tests/pilot_e2e.rs) |
+| **Stress 1,000,000 paquetes (256 flujos, 10 % ruido TCP + `PilotEngine`)** | **1,737 kpps (1.65 M ev/s) · pico OOO 3 KiB** | [`evals/stress_report.json`](evals/stress_report.json) |
+| **Ataque adversarial OOM (200k segs OOO sin FIN en 2,000 flujos)** | **254 kpps · techo 256 KiB respetado al byte** | [`evals/stress_report.json`](evals/stress_report.json) |
+| **Tormenta de fuzzing (4,000,000 llamadas corruptas en los 5 parsers)** | **50.87 M llamadas/s · 0 pánicos** | [`evals/stress_report.json`](evals/stress_report.json) |
+| **Carga viva multiproceso (32 clientes TCP/UDP/HTTP simultáneos)** | **10,646 req/s · P99 3.25 ms · 0 errores** | [`evals/stress_report.json`](evals/stress_report.json) |
 | **Suite total del workspace (12 crates)** | **64/64 pruebas verdes · 0 warnings clippy** | `cargo test --workspace` |
 
 ---
@@ -124,7 +127,20 @@ La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hid
 | `tcp_reassembly/in_order_1000_segments` | **19.71 µs** | **50.73 M segs/s** |
 | `tcp_reassembly/out_of_order_pairs_1000_segments` | **68.84 µs** | **14.53 M segs/s** |
 
-### 3. Compuerta de Evaluación de 5 Escenarios Etiquetados (F4 · [`evals/REPORT.md`](evals/REPORT.md))
+### 3. Batería de Estrés y Resiliencia Adversarial (`ot_stress`, `--release`)
+
+Reporte completo en [`evals/stress_report.json`](evals/stress_report.json) y [`docs/benchmarks.md`](docs/benchmarks.md):
+
+| Escenario de estrés | Carga aplicada | Rendimiento sostenido | Resultado de seguridad / latencia |
+|---|---|---:|---|
+| **Soak 1M paquetes multiflujo** | `1,000,000` pkts · `256` flujos · 10 % ruido TCP + `PilotEngine` completo | **1,737 kpps** (`1.65 M ev/s`) | `peak_ooo = 3 KiB` · `599 KB` retrans deduplicados · 0 pánicos |
+| **Ataque adversarial OOM / Slowloris** | `200,000` segs OOO con huecos sin `FIN` en `2,000` flujos (techo 512 flujos / 256 KiB) | **254 kpps** | **Techo respetado al byte (`262,144 B`)** · `199,488` evicciones · `994` huecos reportados |
+| **Tormenta de fuzzing (5 protocolos)** | `4,000,000` llamadas corruptas/mutadas (Modbus, OPC UA, S7, ENIP, BACnet) | **50.87 M llamadas/s** | **0 pánicos · 0 bloqueos** (`78.6 ms` totales) |
+| **Carga viva multiproceso TCP/UDP/HTTP** | `32` clientes (`16,000` Modbus RT + `800` OPC UA/S7/ENIP/BACnet + `200` HTTP) | **10,646 req/s** | **0 errores** · P50 `3.00 ms` · P95 `3.15 ms` · P99 `3.25 ms` |
+
+> También incluye [`scripts/stress_two_node.sh`](scripts/stress_two_node.sh) para ejecutar la prueba de carga distribuida entre 2 nodos reales por SSH/LAN (clona, compila `--release` y levanta el gemelo + `ot-fleet-server` en el nodo remoto y lo bombardea desde el nodo local).
+
+### 4. Compuerta de Evaluación de 5 Escenarios Etiquetados (F4 · [`evals/REPORT.md`](evals/REPORT.md))
 
 | Escenario | ATT&CK for ICS | Corridas | Precisión | Recall | MTTD |
 |---|---|---:|---:|---:|---:|
@@ -209,6 +225,10 @@ ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
   --registry /etc/ot-monitor/registry.yaml \
   --signed-rules /etc/ot-monitor/rules.signed.json --verify-key <64-hex-ed25519-pubkey> \
   --syslog-target 10.10.2.50:514 --syslog-tcp
+
+# 7. Batería de estrés local (1M pkts + ataque OOM + 4M fuzz calls) y prueba distribuida entre 2 nodos SSH
+cargo run --release -p ot-plant-sim --bin ot_stress -- all-local
+./scripts/stress_two_node.sh deskflow 192.168.100.10
 ```
 
 ---
@@ -244,3 +264,4 @@ ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
 | `v2.0.0-pilot-ready` | Cableado completo de `ot-monitor`, 5 protocolos OT (`Modbus`, `OPC UA`, `S7comm`, `EtherNet/IP`, `BACnet/IP`), MAC OUI + DPI, correlator, dedup, `DiskSpool`, consola `ot-fleet-server` y stress 102k segmentos. |
 | `v2.1.0-plant-twin` | Gemelo digital de planta industrial (`ot-plant-sim`): física de 4 procesos, síntesis 24 h, servidores OT vivos, inyector HTTP en dashboard y Docker Lab. |
 | `v2.2.0-verified-benchmarks` | Escenarios ampliados (excepción `ServerDeviceBusy`, tormenta HMI, BACnet `Who-Is`, soak continuo 72 h / 53.7k paquetes a 667–828 kpps) y reporte completo de resultados en `README.md`. |
+| `v2.3.0-stress-verified` | Binario `ot_stress` (soak 1M pkts a 1.74 Mpps, ataque OOM acotado al byte, fuzz-storm 4M llamadas, estrés vivo 32 clientes TCP/UDP/HTTP a 10.6k req/s) y script de prueba distribuida 2 nodos por SSH ([`scripts/stress_two_node.sh`](scripts/stress_two_node.sh)). |

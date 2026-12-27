@@ -1,0 +1,48 @@
+{
+  "version": "2.3.0",
+  "compiler": "rustc 1.96.0 (release)",
+  "soak_1m_multiflow": {
+    "packets": 1000000,
+    "concurrent_flows": 256,
+    "tcp_noise_pct": 10.0,
+    "events_decoded": 950080,
+    "retransmitted_bytes_deduplicated": 599040,
+    "peak_ooo_bytes": 3072,
+    "elapsed_ms": 575.6,
+    "throughput_kpps": 1737.4,
+    "events_per_sec_k": 1650.7
+  },
+  "adversarial_oom_attack": {
+    "hostile_segments": 200000,
+    "unique_flows_attempted": 2000,
+    "max_flows_cap": 512,
+    "max_global_bytes_cap": 262144,
+    "peak_buffered_bytes": 262144,
+    "cap_respected": true,
+    "flows_evicted": 199488,
+    "gaps_reported": 994,
+    "elapsed_ms": 786.8,
+    "throughput_kpps": 254.2
+  },
+  "adversarial_fuzz_storm": {
+    "mutated_frames_per_protocol": 500000,
+    "total_parse_calls": 4000000,
+    "elapsed_ms": 78.6,
+    "throughput_m_calls_per_sec": 50.87,
+    "panics": 0
+  },
+  "live_multiprocess_tcp_udp_http": {
+    "target_host": "127.0.0.1",
+    "concurrent_clients": 32,
+    "modbus_roundtrips_ok": 16000,
+    "modbus_errors": 0,
+    "modbus_rps": 10645.9,
+    "p50_latency_ms": 3.001,
+    "p95_latency_ms": 3.146,
+    "p99_latency_ms": 3.246,
+    "extra_ot_messages_ok": 800,
+    "fleet_http_posts_ok": 200,
+    "fleet_http_errors": 0,
+    "elapsed_ms": 1502.9
+  }
+}
