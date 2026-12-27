@@ -173,6 +173,7 @@ async fn fleet_server_end_to_end_api_and_dashboard() {
 
     // 6. IEC 62443 compliance endpoint
     let resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/v1/iec62443/compliance")
@@ -185,4 +186,21 @@ async fn fleet_server_end_to_end_api_and_dashboard() {
     let body = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
     let mappings: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
     assert!(mappings.len() >= 7);
+
+    // 7. Prometheus /metrics endpoint exposing fleet health & alert planes
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/metrics")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let metrics_bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let metrics_txt = std::str::from_utf8(&metrics_bytes).unwrap();
+    assert!(metrics_txt.contains("g4_fleet_sensors_total 1"));
+    assert!(metrics_txt.contains("g4_alerts_buffered{plane=\"security_threat\"} 1"));
+    assert!(metrics_txt.contains("g4_alerts_buffered{plane=\"operational_health\"} 0"));
 }

@@ -15,7 +15,10 @@ pub mod analyzer;
 pub mod codec;
 pub mod types;
 
-pub use analyzer::{OpcUaAlert, OpcUaAnalyzer, OpcUaChannelState, OpcUaPolicyConfig};
+pub use analyzer::{
+    OpcUaAlert, OpcUaAnalyzer, OpcUaChannelState, OpcUaPolicyConfig, build_minimal_x509_der,
+    extract_x509_validity_epoch_secs,
+};
 pub use codec::{
     OpcUaStreamDecoder, encode_ack, encode_clo, encode_hel, encode_msg_cleartext, encode_opn,
     parse_chunk,

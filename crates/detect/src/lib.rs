@@ -8,7 +8,9 @@ pub mod correlator;
 pub mod dedup;
 pub mod inventory;
 pub mod ocsf;
+pub mod profile;
 pub mod rules;
+pub mod watchdog;
 
 pub use baseline::{
     BaselineLearner, ChangeWindow, ChangeWindowCalendar, PairBaseline, SuppressionRecord,
@@ -20,5 +22,7 @@ pub use inventory::{
     ApprovedAsset, AssetRegistry, AssetRole, InventoryDiff, ObservedAsset, PassiveInventory,
     lookup_oui_vendor,
 };
-pub use ocsf::{AttackMapping, OcsfAlert, Severity, SiemSink};
+pub use ocsf::{AlertPlane, AttackMapping, OcsfAlert, Severity, SiemSink};
+pub use profile::VerticalProfile;
 pub use rules::{AlertDecision, DetectionRule, RuleCondition, RuleEngine, RuleSet};
+pub use watchdog::LivenessWatchdog;

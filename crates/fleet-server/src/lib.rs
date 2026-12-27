@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use axum::response::Html;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ot_detect::OcsfAlert;
+use ot_detect::{AlertPlane, OcsfAlert};
 use ot_iec62443::{
     AssetRiskInput, AssetRiskScore, RequirementMapping, iec62443_3_3_mappings, score_asset_risk,
 };
@@ -52,6 +52,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(dashboard_html))
         .route("/healthz", get(healthz))
+        .route("/metrics", get(prometheus_metrics))
         .route("/api/v1/heartbeats", post(ingest_heartbeat))
         .route("/api/v1/fleet/health", get(get_fleet_health))
         .route("/api/v1/alerts", post(ingest_alert).get(list_alerts))
@@ -154,6 +155,72 @@ async fn get_compliance() -> Json<Vec<RequirementMapping>> {
     Json(iec62443_3_3_mappings())
 }
 
+async fn prometheus_metrics(State(state): State<Arc<AppState>>) -> String {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let fleet = state
+        .fleet
+        .read()
+        .map(|r| r.evaluate_health(now_secs))
+        .unwrap_or(FleetHealthSummary {
+            evaluated_at_secs: now_secs,
+            total_sensors: 0,
+            healthy: 0,
+            degraded: 0,
+            offline: 0,
+            sensor_statuses: BTreeMap::new(),
+        });
+    let (sec_alerts, hlth_alerts) = state
+        .alerts
+        .read()
+        .map(|al| {
+            let sec = al
+                .iter()
+                .filter(|a| a.alert_plane == AlertPlane::SecurityThreat)
+                .count();
+            let hlth = al
+                .iter()
+                .filter(|a| a.alert_plane == AlertPlane::OperationalHealth)
+                .count();
+            (sec, hlth)
+        })
+        .unwrap_or((0, 0));
+    let risk_assets = state.risk_scores.read().map(|m| m.len()).unwrap_or(0);
+
+    format!(
+        concat!(
+            "# HELP g4_fleet_sensors_total Total registered passive OT sensors.\n",
+            "# TYPE g4_fleet_sensors_total gauge\n",
+            "g4_fleet_sensors_total {}\n",
+            "# HELP g4_fleet_sensors_healthy Healthy sensors.\n",
+            "# TYPE g4_fleet_sensors_healthy gauge\n",
+            "g4_fleet_sensors_healthy {}\n",
+            "# HELP g4_fleet_sensors_degraded Degraded sensors (drops or NTP drift).\n",
+            "# TYPE g4_fleet_sensors_degraded gauge\n",
+            "g4_fleet_sensors_degraded {}\n",
+            "# HELP g4_fleet_sensors_offline Offline stale sensors.\n",
+            "# TYPE g4_fleet_sensors_offline gauge\n",
+            "g4_fleet_sensors_offline {}\n",
+            "# HELP g4_alerts_buffered Recent buffered OCSF findings by alert plane.\n",
+            "# TYPE g4_alerts_buffered gauge\n",
+            "g4_alerts_buffered{{plane=\"security_threat\"}} {}\n",
+            "g4_alerts_buffered{{plane=\"operational_health\"}} {}\n",
+            "# HELP g4_risk_assets_tracked Tracked OT assets with IEC 62443 risk scores.\n",
+            "# TYPE g4_risk_assets_tracked gauge\n",
+            "g4_risk_assets_tracked {}\n"
+        ),
+        fleet.total_sensors,
+        fleet.healthy,
+        fleet.degraded,
+        fleet.offline,
+        sec_alerts,
+        hlth_alerts,
+        risk_assets,
+    )
+}
+
 async fn dashboard_html() -> Html<&'static str> {
     Html(DASHBOARD_HTML)
 }
@@ -179,6 +246,8 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
   .medium { background:#78350f; color:#fcd34d; }
   .high, .degraded_drops, .degraded_clock_drift { background:#7c2d12; color:#fdba74; }
   .critical, .offline_stale { background:#7f1d1d; color:#fca5a5; }
+  .security_threat { background:#450a0a; color:#fca5a5; border:1px solid #ef4444; }
+  .operational_health { background:#1e3a5f; color:#7dd3fc; border:1px solid #38bdf8; }
   button { background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:6px 10px; cursor:pointer; font-size:0.8rem; margin:4px 4px 0 0; }
   button:hover { background:#334155; }
   button.danger { border-color:#ef4444; color:#fca5a5; }
@@ -236,8 +305,8 @@ async function refresh() {
     `<table><tr><th>Asset</th><th>Zone</th><th>Score</th><th>Tier</th></tr>` +
     risk.map(a => `<tr><td>${a.asset_id}</td><td>${a.zone}</td><td><b>${a.score}</b></td><td><span class="badge ${a.tier}">${a.tier}</span></td></tr>`).join('') + `</table>`;
   document.getElementById('alerts').innerHTML =
-    `<table><tr><th>Time</th><th>Rule</th><th>Severity</th><th>Src → Dst</th><th>Message</th></tr>` +
-    alerts.slice(0, 20).map(a => `<tr><td>${a.time}</td><td>${a.rule_id}</td><td><span class="badge ${a.severity}">${a.severity}</span></td><td>${a.src} → ${a.dst}</td><td>${a.message}</td></tr>`).join('') + `</table>`;
+    `<table><tr><th>Time</th><th>Plane</th><th>Rule</th><th>Severity</th><th>Src → Dst</th><th>Message</th></tr>` +
+    alerts.slice(0, 20).map(a => `<tr><td>${a.time}</td><td><span class="badge ${a.alert_plane || 'security_threat'}">${a.alert_plane || 'security_threat'}</span></td><td>${a.rule_id}</td><td><span class="badge ${a.severity}">${a.severity}</span></td><td>${a.src} → ${a.dst}</td><td>${a.message}</td></tr>`).join('') + `</table>`;
   document.getElementById('iec').innerHTML =
     `<table><tr><th>SR</th><th>Requirement</th><th>G4 Control</th></tr>` +
     iec.map(m => `<tr><td><b>${m.sr_id}</b></td><td>${m.title}</td><td>${m.g4_capability}</td></tr>`).join('') + `</table>`;

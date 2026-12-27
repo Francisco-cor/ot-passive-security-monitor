@@ -6,13 +6,15 @@
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-use ot_detect::{AssetRegistry, BaselineLearner, ChangeWindowCalendar, RuleEngine, RuleSet};
+use ot_detect::{
+    AlertPlane, AssetRegistry, BaselineLearner, ChangeWindowCalendar, RuleEngine, RuleSet, Severity,
+};
 use ot_events::{Protocol, SecurityEvent, Timestamp};
 use ot_proto_modbus::{AddressRange, Direction, Operation};
 use ot_proto_opcua::{
     OpcUaAnalyzer, OpcUaPayload, OpcUaPolicyConfig, OpcUaService, OpcUaStreamDecoder,
-    SecurityPolicy, encode_ack, encode_clo, encode_hel, encode_msg_cleartext, encode_opn,
-    parse_chunk,
+    SecurityPolicy, build_minimal_x509_der, encode_ack, encode_clo, encode_hel,
+    encode_msg_cleartext, encode_opn, extract_x509_validity_epoch_secs, parse_chunk,
 };
 use serde::Serialize;
 
@@ -103,6 +105,70 @@ fn setup_modbus_engine() -> RuleEngine {
     ));
     let baseline = learner.finalize("v1.0.0", 2);
     RuleEngine::new(rules, reg, vec![baseline], cal)
+}
+
+#[test]
+fn opcua_x509_certificate_expiry_emits_operational_health_alert_and_zero_fp_when_valid() {
+    let mut cfg = OpcUaPolicyConfig::default();
+    cfg.approved_clients.insert(GW_IP);
+    let mut analyzer = OpcUaAnalyzer::new(cfg);
+
+    // 2023-11-14T22:13:20Z == 1_700_000_000
+    let now = Timestamp::new(1_700_000_000, 0);
+    let src = SocketAddr::new(GW_IP, 51100);
+    let dst = SocketAddr::new(OPCUA_SRV, 4840);
+
+    // 1. Valid cert expiring in 2025 (> 30 days away) -> 0 alerts
+    let valid_der = build_minimal_x509_der("230101000000Z", "250101000000Z", "plc-valid");
+    assert!(extract_x509_validity_epoch_secs(&valid_der).is_some());
+    let opn_valid = encode_opn(
+        10,
+        "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        Some(&valid_der),
+        None,
+    );
+    let c1 = parse_chunk(&opn_valid, false).unwrap();
+    let a1 = analyzer.observe(now, src, dst, "flw_x509_1", &c1);
+    assert!(
+        a1.is_empty(),
+        "valid non-expiring cert must emit 0 alerts: {a1:?}"
+    );
+
+    // 2. Cert expiring in 10 days (2023-11-24) -> R-HLTH-002 OperationalHealth Medium!
+    let mut cfg2 = OpcUaPolicyConfig::default();
+    cfg2.approved_clients.insert(GW_IP);
+    let mut analyzer2 = OpcUaAnalyzer::new(cfg2);
+    let soon_der = build_minimal_x509_der("221124000000Z", "231124000000Z", "plc-expiring");
+    let opn_soon = encode_opn(
+        11,
+        "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        Some(&soon_der),
+        None,
+    );
+    let c2 = parse_chunk(&opn_soon, false).unwrap();
+    let a2 = analyzer2.observe(now, src, dst, "flw_x509_2", &c2);
+    assert_eq!(a2.len(), 1);
+    assert_eq!(a2[0].rule_id, "R-HLTH-002");
+    assert_eq!(a2[0].alert_plane, AlertPlane::OperationalHealth);
+    assert_eq!(a2[0].severity, Severity::Medium);
+
+    // 3. Expired cert (2023-11-01 < now) -> R-HLTH-002 OperationalHealth High!
+    let mut cfg3 = OpcUaPolicyConfig::default();
+    cfg3.approved_clients.insert(GW_IP);
+    let mut analyzer3 = OpcUaAnalyzer::new(cfg3);
+    let exp_der = build_minimal_x509_der("221101000000Z", "231101000000Z", "plc-expired");
+    let opn_exp = encode_opn(
+        12,
+        "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        Some(&exp_der),
+        None,
+    );
+    let c3 = parse_chunk(&opn_exp, false).unwrap();
+    let a3 = analyzer3.observe(now, src, dst, "flw_x509_3", &c3);
+    assert_eq!(a3.len(), 1);
+    assert_eq!(a3[0].rule_id, "R-HLTH-002");
+    assert_eq!(a3[0].alert_plane, AlertPlane::OperationalHealth);
+    assert_eq!(a3[0].severity, Severity::High);
 }
 
 #[test]

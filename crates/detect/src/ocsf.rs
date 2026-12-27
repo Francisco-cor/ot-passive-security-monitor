@@ -47,6 +47,28 @@ pub struct AttackMapping {
     pub tactic: String,
 }
 
+/// Logical alert routing plane separating SOC cyber threats from OT operational health events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertPlane {
+    /// Potential adversarial activity (unauthorized writes, recon, protocol hijack, conduit breach).
+    #[default]
+    SecurityThreat,
+    /// Non-adversarial OT reliability / sensor health signal (PLC silence, socket >80%, cert expiry, SPAN loss).
+    OperationalHealth,
+}
+
+impl AlertPlane {
+    /// Default plane classification for a G4 rule identifier.
+    pub fn for_rule_id(rule_id: &str) -> Self {
+        if rule_id.starts_with("R-HLTH-") || rule_id == "R-MOD-011" {
+            Self::OperationalHealth
+        } else {
+            Self::SecurityThreat
+        }
+    }
+}
+
 /// OCSF Detection Finding (`class_uid: 2004`, `category_uid: 2`) exported to a SIEM.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OcsfAlert {
@@ -57,6 +79,8 @@ pub struct OcsfAlert {
     pub time_epoch_secs: i64,
     pub severity: Severity,
     pub severity_id: u8,
+    #[serde(default)]
+    pub alert_plane: AlertPlane,
     pub rule_id: String,
     pub title: String,
     pub message: String,
@@ -86,6 +110,8 @@ impl OcsfAlert {
         severity: Severity,
         attacks: Vec<AttackMapping>,
     ) -> Self {
+        let rule_id = rule_id.into();
+        let alert_plane = AlertPlane::for_rule_id(&rule_id);
         Self {
             class_uid: 2004,
             category_uid: 2,
@@ -94,7 +120,8 @@ impl OcsfAlert {
             time_epoch_secs: ev.ts.secs,
             severity,
             severity_id: severity.ocsf_id(),
-            rule_id: rule_id.into(),
+            alert_plane,
+            rule_id,
             title: title.into(),
             message: message.into(),
             attacks,
@@ -109,6 +136,11 @@ impl OcsfAlert {
             address_range: ev.address_range,
             sub_function: ev.sub_function,
         }
+    }
+
+    pub const fn with_plane(mut self, plane: AlertPlane) -> Self {
+        self.alert_plane = plane;
+        self
     }
 
     pub fn to_json_line(&self) -> Result<String, serde_json::Error> {
