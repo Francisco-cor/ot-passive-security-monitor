@@ -11,6 +11,7 @@ members = [
     "crates/ops",
     "crates/iec62443",
     "crates/fleet-server",
+    "crates/plant-sim",
     "crates/cli",
 ]
 
@@ -36,7 +37,7 @@ sha2 = "0.10"
 hex = "0.4"
 ctrlc = "3"
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "io-util", "time"] }
 tower = { version = "0.5", features = ["util"] }
 
 ot-capture = { path = "crates/capture" }
@@ -48,3 +49,4 @@ ot-events = { path = "crates/events" }
 ot-detect = { path = "crates/detect" }
 ot-ops = { path = "crates/ops" }
 ot-iec62443 = { path = "crates/iec62443" }
+ot-plant-sim = { path = "crates/plant-sim" }

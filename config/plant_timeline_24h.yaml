@@ -1,0 +1,126 @@
+name: "Cell A 24-Hour Digital Twin Pilot Emulation"
+# 2023-11-14T22:13:20Z — aligns with config/change_windows.yaml (1700003600..1700007200)
+start_epoch_secs: 1700000000
+duration_secs: 86400
+poll_interval_secs: 15
+tcp_noise_rate: 0.03
+
+incidents:
+  # --- Approved maintenance window (1700003600..1700007200) -> MUST produce 0 alerts ---
+  - id: INC-MAINT-01
+    offset_secs: 4200
+    description: "Scheduled engineering press setpoint tuning inside CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1900
+
+  - id: INC-MAINT-02
+    offset_secs: 5400
+    description: "Scheduled engineering press setpoint return inside CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1850
+
+  # --- Operational faults (non-malicious real plant incidents) ---
+  - id: INC-FAULT-LATENCY
+    offset_secs: 12000
+    description: "PLC-1 scan-cycle stall causing 350 ms Modbus response latency"
+    kind:
+      type: plc_latency_spike
+      latency_ms: 350
+      duration_secs: 300
+
+  - id: INC-FAULT-ITSCAN
+    offset_secs: 18000
+    description: "Misconfigured IT vulnerability scanner sweeps PLC-1 registers across VLAN"
+    kind:
+      type: accidental_it_scan
+      probe_count: 8
+
+  - id: INC-FAULT-SPANGAP
+    offset_secs: 24000
+    description: "Switch SPAN oversubscription drops a TCP segment mid-flow"
+    kind:
+      type: span_packet_loss_gap
+
+  # --- MITRE ATT&CK for ICS Kill-Chain ---
+  - id: INC-ATK-RECON
+    offset_secs: 30000
+    description: "Stage 1 Recon: Modbus FC 43 MEI Read Device Identification"
+    kind:
+      type: modbus_discovery_fc43
+
+  - id: INC-ATK-MODWRITE
+    offset_secs: 36000
+    description: "Stage 2 Tamper: Office IT host writes dangerous 290 bar press setpoint"
+    kind:
+      type: unauthorized_modbus_write
+      register: 0
+      value: 2900
+
+  - id: INC-ATK-OUTWINDOW
+    offset_secs: 42000
+    description: "Stage 2 Policy Violation: Engineering WS writes outside approved change window"
+    kind:
+      type: write_outside_change_window
+      register: 10
+      value: 1950
+
+  - id: INC-ATK-G3COMP
+    offset_secs: 48000
+    description: "Stage 3 Gateway Compromise: Read-only G3 IIoT gateway issues Modbus write"
+    kind:
+      type: g3_gateway_compromise_write
+      register: 0
+      value: 2050
+
+  - id: INC-ATK-OPCUA-NONE
+    offset_secs: 54000
+    description: "Stage 4 OPC UA Insecure: Rogue client opens SecurityPolicy#None + WriteRequest"
+    kind:
+      type: opc_ua_insecure_none_write
+
+  - id: INC-ATK-OPCUA-DEP
+    offset_secs: 58000
+    description: "Stage 4 OPC UA Downgrade: Deprecated Basic128Rsa15 + swapped certificate"
+    kind:
+      type: opc_ua_deprecated_and_cert_swap
+
+  - id: INC-ATK-S7STOP
+    offset_secs: 64000
+    description: "Stage 5 Impact (Siemens): S7comm RequestDownload + PLC Stop on Cure Oven"
+    kind:
+      type: s7_program_download_and_stop
+
+  - id: INC-ATK-ENIP
+    offset_secs: 68000
+    description: "Stage 5 Impact (Rockwell): EtherNet/IP CIP WriteTag + Reset on Conveyor"
+    kind:
+      type: enip_write_tag_and_reset
+
+  - id: INC-ATK-BACNET
+    offset_secs: 72000
+    description: "Stage 5 Impact (HVAC): BACnet/IP WriteProperty + ReinitializeDevice on Chiller"
+    kind:
+      type: bacnet_tamper_and_reinit
+
+  - id: INC-ATK-RESTART
+    offset_secs: 76000
+    description: "Stage 5 Impact (Modbus): FC 0x08 sub-function 0x0001 Restart Communications"
+    kind:
+      type: modbus_remote_restart_fc08
+
+  - id: INC-ATK-MALFORMED
+    offset_secs: 79000
+    description: "Stage 5 Evasion/Fuzz: Invalid MBAP protocol_id and illegal coil value"
+    kind:
+      type: malformed_modbus_traffic
+
+  - id: INC-ATK-FLOOD
+    offset_secs: 82000
+    description: "Stage 5 DoS: 65-packet Modbus request flood targeting PLC-1 in 2 seconds"
+    kind:
+      type: modbus_flood_dos
+      packet_count: 65

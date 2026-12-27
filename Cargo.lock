@@ -1079,6 +1079,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-plant-sim"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "ot-detect",
+ "ot-events",
+ "ot-flow",
+ "ot-iec62443",
+ "ot-monitor",
+ "ot-ops",
+ "ot-proto-modbus",
+ "ot-proto-opcua",
+ "ot-proto-ot-extra",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "ot-proto-modbus"
 version = "0.1.0"
 dependencies = [
@@ -1696,6 +1719,7 @@ version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
+ "bytes",
  "libc",
  "mio",
  "pin-project-lite",

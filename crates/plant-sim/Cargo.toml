@@ -1,0 +1,27 @@
+[package]
+name = "ot-plant-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Industrial plant digital twin: physical process simulation, 24h/72h realistic .pcap synthesizer, live multi-protocol OT servers, and scenario injector."
+
+[dependencies]
+axum.workspace = true
+clap.workspace = true
+ot-detect.workspace = true
+ot-events.workspace = true
+ot-flow.workspace = true
+ot-iec62443.workspace = true
+ot-ops.workspace = true
+ot-proto-modbus.workspace = true
+ot-proto-opcua.workspace = true
+ot-proto-ot-extra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+ot-monitor = { path = "../cli" }
+tower.workspace = true
