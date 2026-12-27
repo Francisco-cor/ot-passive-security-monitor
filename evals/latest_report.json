@@ -1,0 +1,62 @@
+{
+  "version": "0.4.0-f4",
+  "normal_ops_hours": 24,
+  "normal_ops_false_positives_per_day": 0.0,
+  "scenarios": [
+    {
+      "scenario": "S1_discovery_fc43",
+      "attack_technique": "T0846 / T0888",
+      "expected_attacks": 10,
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs": 0.0
+    },
+    {
+      "scenario": "S2_unauthorized_setpoint_write",
+      "attack_technique": "T0855 / T0836",
+      "expected_attacks": 10,
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs": 0.0
+    },
+    {
+      "scenario": "S3_remote_restart_fc08",
+      "attack_technique": "T0816",
+      "expected_attacks": 10,
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs": 0.0
+    },
+    {
+      "scenario": "S4_opcua_insecure_none_write",
+      "attack_technique": "T0830 / T0855",
+      "expected_attacks": 10,
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs": 0.0
+    },
+    {
+      "scenario": "S5_modbus_flood_dos",
+      "attack_technique": "T0814",
+      "expected_attacks": 5,
+      "true_positives": 5,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "mttd_secs": 1.0
+    }
+  ]
+}

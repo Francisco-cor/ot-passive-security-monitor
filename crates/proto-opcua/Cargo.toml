@@ -1,0 +1,16 @@
+[package]
+name = "ot-proto-opcua"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-copy OPC UA Binary Transport (UACP) decoder, security policy analyzer, and F4 detection evaluation suite."
+
+[dependencies]
+ot-detect.workspace = true
+ot-events.workspace = true
+ot-proto-modbus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
