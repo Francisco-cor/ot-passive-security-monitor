@@ -1,0 +1,16 @@
+# Multi-stage lab image building `ot-plant-sim` and `ot-fleet-server` for docker-compose.lab.yml
+
+FROM rust:1.96-alpine AS builder
+RUN apk add --no-cache musl-dev libpcap-dev pkgconfig
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY config ./config
+RUN cargo build --release -p ot-plant-sim -p ot-fleet-server --locked
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates && adduser -D -H -u 10001 ot-lab
+COPY --from=builder /src/target/release/ot-plant-sim /usr/local/bin/ot-plant-sim
+COPY --from=builder /src/target/release/ot-fleet-server /usr/local/bin/ot-fleet-server
+COPY --from=builder /src/config /etc/ot-monitor
+USER 10001:10001

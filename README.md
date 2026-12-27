@@ -31,7 +31,8 @@ crates/
   detect/         # #![forbid(unsafe_code)] · inventario pasivo (MAC OUI), línea base, correlator, dedup, reglas ATT&CK y OCSF
   ops/            # #![forbid(unsafe_code)] · firmas Ed25519 + rollback, flota, chronyc NTP, SIEM rotado/Syslog + DiskSpool
   iec62443/       # #![forbid(unsafe_code)] · zonas/conduits IEC 62443-3-2, mapeo 3-3, puntaje de riesgo y G1/G2/G3
-  fleet-server/   # #![forbid(unsafe_code)] · plano de control `axum` + dashboard web embebido de flota y riesgo
+  fleet-server/   # #![forbid(unsafe_code)] · plano de control `axum` + dashboard web embebido + inyector en vivo
+  plant-sim/      # #![forbid(unsafe_code)] · gemelo digital de planta industrial (física, .pcap 24h/72h y servidores OT vivos)
   cli/            # #![forbid(unsafe_code)] · binario `ot-monitor` (modo raw paralelo y modo piloto multiprotocolo)
 config/           # Reglas YAML, registro aprobado de laboratorio, ventanas de cambio y modelo IEC 62443
 deploy/           # systemd endurecido (CAP_NET_RAW), Dockerfile musl, script NIC sin IP y chrony NTS
@@ -100,7 +101,15 @@ cargo run -p ot-monitor -- \
 # 5. Consola de flota y dashboard web embebido (http://127.0.0.1:8080)
 cargo run -p ot-fleet-server
 
-# 6. Captura pasiva en vivo sobre interfaz sin IP (Linux con CAP_NET_RAW)
+# 6. Gemelo digital de planta industrial (24 h deterministas a .pcap + truth.jsonl en < 1 s)
+cargo run -p ot-plant-sim -- --mode pcap --timeline config/plant_timeline_24h.yaml --out-pcap /tmp/plant_24h.pcap --out-truth /tmp/plant_24h.truth.jsonl
+
+# 7. Gemelo digital en tiempo real (5 servidores OT vivos + física 1 Hz + inyector HTTP en :8090)
+cargo run -p ot-plant-sim -- --mode live
+# O levantar todo el laboratorio aislado con Docker:
+docker compose -f deploy/docker-compose.lab.yml up --build
+
+# 8. Captura pasiva en vivo sobre interfaz sin IP (Linux con CAP_NET_RAW)
 sudo ./deploy/scripts/setup-capture-nic.sh eth1
 ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
   --registry /etc/ot-monitor/registry.yaml \
@@ -120,3 +129,4 @@ ot-monitor --interface eth1 --detect --sensor sensor-cell-a-01 --zone cell-a \
 - [x] **F5 (`v0.5.0-f5`)**: systemd endurecido (`CAP_NET_RAW`), Dockerfile musl, script de NIC pasiva sin IP, actualizaciones firmadas Ed25519 con rollback automático, telemetría de flota + NTP autenticado, retención/borrado y runbooks.
 - [x] **F6 (`v1.0.0-f6`)**: Zonas y conduits IEC 62443-3-2 como código, mapeo IEC 62443-3-3, puntaje de riesgo por activo, contratos de integración con G1/G2/G3 e informe técnico ([`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md)).
 - [x] **v2.0 Pilot-Ready (`v2.0.0-pilot-ready`)**: Cableado completo del binario `ot-monitor` (5 protocolos OT: Modbus/TCP, OPC UA, S7comm, EtherNet/IP CIP, BACnet/IP), propagación real de MAC OUI + DPI ligero, correlator Modbus Request↔Response, deduplicación de alertas, modo shadow, `RotatedJsonlSink` + `SyslogSiemClient` con `DiskSpool`, `chronyc` tracking, `SIGINT`/`SIGTERM`, consola web `ot-fleet-server` (`axum`), prueba E2E multiprotocolo y stress test de 102,400 segmentos acotados.
+- [x] **v2.1 Digital Twin Plant (`v2.1.0-plant-twin`)**: Gemelo digital de planta industrial ([`crates/plant-sim`](crates/plant-sim/src/lib.rs)) con física de 4 subsistemas (prensa, horno PID, banda, chiller), turnos, ventanas de mantenimiento, ruido TCP real, fallas operativas y kill-chain ATT&CK; síntesis 24 h/72 h + evaluación automática en CI (**recall 1.00, 0 falsos positivos, MTTD ≤ 1 s**), servidores OT vivos, inyector HTTP en dashboard y [`deploy/docker-compose.lab.yml`](deploy/docker-compose.lab.yml).

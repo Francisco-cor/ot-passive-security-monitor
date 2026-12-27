@@ -1,0 +1,85 @@
+# Isolated Digital Twin Plant Lab (G4)
+# Runs the emulated multi-protocol plant, passive OT monitor, and fleet console together
+# on an isolated internal Docker network (zero external exposure).
+#
+# Usage:
+#   docker compose -f deploy/docker-compose.lab.yml up --build
+
+services:
+  fleet-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.lab
+    command: ["ot-fleet-server"]
+    environment:
+      OT_FLEET_BIND: "0.0.0.0:8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - ot_mgmt
+
+  plant-sim:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.lab
+    command:
+      - "ot-plant-sim"
+      - "--mode"
+      - "live"
+      - "--http-bind"
+      - "0.0.0.0:8090"
+      - "--modbus-bind"
+      - "0.0.0.0:5020"
+      - "--opcua-bind"
+      - "0.0.0.0:4840"
+      - "--s7-bind"
+      - "0.0.0.0:10200"
+      - "--enip-bind"
+      - "0.0.0.0:44818"
+      - "--bacnet-bind"
+      - "0.0.0.0:47808"
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - ot_cell_a
+      - ot_mgmt
+
+  ot-monitor:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: "service:plant-sim"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+    read_only: true
+    volumes:
+      - ../config:/etc/ot-monitor:ro
+    command:
+      - "--interface"
+      - "lo"
+      - "--port"
+      - "5020"
+      - "--detect"
+      - "--sensor"
+      - "sensor-lab-docker"
+      - "--zone"
+      - "cell-a"
+      - "--registry"
+      - "/etc/ot-monitor/registry_lab.yaml"
+      - "--rules"
+      - "/etc/ot-monitor/rules/modbus_default.yaml"
+      - "--change-windows"
+      - "/etc/ot-monitor/change_windows.yaml"
+      - "--iec62443"
+      - "/etc/ot-monitor/iec62443_plant.yaml"
+    depends_on:
+      - plant-sim
+      - fleet-server
+
+networks:
+  ot_cell_a:
+    internal: true
+  ot_mgmt:
+    driver: bridge

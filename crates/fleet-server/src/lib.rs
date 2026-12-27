@@ -179,18 +179,42 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
   .medium { background:#78350f; color:#fcd34d; }
   .high, .degraded_drops, .degraded_clock_drift { background:#7c2d12; color:#fdba74; }
   .critical, .offline_stale { background:#7f1d1d; color:#fca5a5; }
+  button { background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:6px 10px; cursor:pointer; font-size:0.8rem; margin:4px 4px 0 0; }
+  button:hover { background:#334155; }
+  button.danger { border-color:#ef4444; color:#fca5a5; }
 </style>
 </head>
 <body>
   <h1>G4 · Passive OT Security Monitor</h1>
-  <div class="sub">Strictly passive TAP/SPAN sensor fleet · MITRE ATT&amp;CK for ICS · IEC 62443-3-2 / 3-3</div>
+  <div class="sub">Strictly passive TAP/SPAN sensor fleet · MITRE ATT&amp;CK for ICS · IEC 62443-3-2 / 3-3 · Digital Twin Lab</div>
   <div class="grid">
     <div class="card"><h2>Fleet Health</h2><div id="fleet">Loading...</div></div>
     <div class="card"><h2>Asset Risk Leaderboard</h2><div id="risk">Loading...</div></div>
+    <div class="card">
+      <h2>Digital Twin Plant (Live Lab)</h2>
+      <div id="twin" style="font-size:0.85rem;color:#94a3b8;">Connect ot-plant-sim on :8090</div>
+      <div style="margin-top:10px;">
+        <button onclick="inject({type:'plc_latency_spike',latency_ms:350,duration_secs:120})">Inject PLC Latency</button>
+        <button class="danger" onclick="inject({type:'unauthorized_modbus_write',register:0,value:2900})">Modbus Overpressure</button>
+        <button class="danger" onclick="inject({type:'s7_program_download_and_stop'})">S7 PLC Stop</button>
+        <button class="danger" onclick="inject({type:'opc_ua_insecure_none_write'})">OPC UA None</button>
+        <button onclick="resetPlant()">Reset Plant</button>
+      </div>
+    </div>
   </div>
   <div class="card" style="margin-bottom:16px"><h2>Recent OCSF Detection Findings</h2><div id="alerts">Loading...</div></div>
   <div class="card"><h2>IEC 62443-3-3 Coverage</h2><div id="iec">Loading...</div></div>
 <script>
+const SIM_URL = 'http://127.0.0.1:8090';
+async function inject(kind) {
+  try {
+    await fetch(`${SIM_URL}/sim/inject`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({kind}) });
+    refresh();
+  } catch (e) { console.warn('plant-sim not reachable', e); }
+}
+async function resetPlant() {
+  try { await fetch(`${SIM_URL}/sim/reset`, { method:'POST' }); refresh(); } catch {}
+}
 async function refresh() {
   const [fleet, risk, alerts, iec] = await Promise.all([
     fetch('/api/v1/fleet/health').then(r => r.json()),
@@ -198,6 +222,12 @@ async function refresh() {
     fetch('/api/v1/alerts').then(r => r.json()),
     fetch('/api/v1/iec62443/compliance').then(r => r.json()),
   ]);
+  try {
+    const st = await fetch(`${SIM_URL}/sim/state`).then(r => r.json());
+    const alarms = st.active_alarms.length ? st.active_alarms.map(a => `<span class="badge critical">${a}</span>`).join(' ') : '<span class="badge healthy">nominal</span>';
+    document.getElementById('twin').innerHTML =
+      `Shift: <b>${st.shift}</b> · Press: <b>${st.press_force_bar.toFixed(1)} bar</b> · Oven: <b>${st.oven_temp_c.toFixed(1)} °C</b> · Conveyor: <b>${st.conveyor_rpm.toFixed(0)} RPM</b> · Chiller: <b>${st.chiller_supply_temp_c.toFixed(1)} °C</b><br/>Alarms: ${alarms}`;
+  } catch {}
   document.getElementById('fleet').innerHTML =
     `<p>Total: <b>${fleet.total_sensors}</b> · Healthy: <b>${fleet.healthy}</b> · Degraded: <b>${fleet.degraded}</b> · Offline: <b>${fleet.offline}</b></p>` +
     `<table><tr><th>Sensor</th><th>Status</th></tr>` +
