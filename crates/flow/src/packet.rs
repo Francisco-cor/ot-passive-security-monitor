@@ -57,6 +57,15 @@ pub struct UdpDatagram<'a> {
     pub payload: &'a [u8],
 }
 
+/// Zero-copy parsed non-IP Layer-2 OT frame (e.g., PROFINET DCP EtherType `0x8892`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct L2OtFrame<'a> {
+    pub src_mac: Option<[u8; 6]>,
+    pub dst_mac: Option<[u8; 6]>,
+    pub ethertype: u16,
+    pub payload: &'a [u8],
+}
+
 /// Format a 6-byte MAC address as uppercase `AA:BB:CC:DD:EE:FF`.
 pub fn format_mac(mac: [u8; 6]) -> String {
     format!(
@@ -69,10 +78,14 @@ pub fn format_mac(mac: [u8; 6]) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DetectedProtocol {
     ModbusTcp,
+    ModbusRtuTcp,
     OpcUa,
     S7Comm,
     EtherNetIp,
     BacnetIp,
+    Dnp3,
+    ProfinetDcp,
+    RemoteAccess,
 }
 
 /// Inspect initial TCP payload bytes to identify common OT/ICS protocols regardless of port.
@@ -91,6 +104,18 @@ pub fn detect_tcp_protocol_hint(
             }
             _ => {}
         }
+    }
+    // DNP3 Data Link start bytes 0x05 0x64
+    if payload.len() >= 10 && payload[0] == 0x05 && payload[1] == 0x64 && payload[2] >= 5 {
+        return Some(DetectedProtocol::Dnp3);
+    }
+    // VNC RFB handshake ("RFB ddd.ddd\n") anchored at offset 0 — Oldsmar / CISA AA25-343A remote HMI abuse
+    if payload.len() >= 12
+        && &payload[0..4] == b"RFB "
+        && payload[7] == b'.'
+        && payload[11] == b'\n'
+    {
+        return Some(DetectedProtocol::RemoteAccess);
     }
     // TPKT (RFC 1006): version=0x03, reserved=0x00, length>=7, followed by COTP/S7
     if payload.len() >= 7 && payload[0] == 0x03 && payload[1] == 0x00 {
@@ -133,6 +158,12 @@ pub fn detect_tcp_protocol_hint(
         Some(DetectedProtocol::S7Comm)
     } else if src_port == 44818 || dst_port == 44818 {
         Some(DetectedProtocol::EtherNetIp)
+    } else if src_port == 20000 || dst_port == 20000 {
+        Some(DetectedProtocol::Dnp3)
+    } else if matches!(dst_port, 3389 | 5900..=5909 | 5938)
+        || matches!(src_port, 3389 | 5900..=5909 | 5938)
+    {
+        Some(DetectedProtocol::RemoteAccess)
     } else {
         None
     }
@@ -171,6 +202,22 @@ pub fn parse_udp_packet(
         0x0800 => parse_ipv4_udp(src_mac, dst_mac, l3),
         0x86DD => parse_ipv6_udp(src_mac, dst_mac, l3),
         _ => Ok(None),
+    }
+}
+
+/// Parse a raw link-layer frame into a zero-copy non-IP Layer-2 OT frame
+/// (such as PROFINET DCP EtherType `0x8892`), transparently unwrapping 802.1Q/802.1ad VLAN tags.
+pub fn parse_l2_ot_frame(linktype: i32, data: &[u8]) -> Result<Option<L2OtFrame<'_>>, PacketError> {
+    let (src_mac, dst_mac, ethertype, payload) = parse_link_layer(linktype, data)?;
+    if ethertype == 0x8892 {
+        Ok(Some(L2OtFrame {
+            src_mac,
+            dst_mac,
+            ethertype,
+            payload,
+        }))
+    } else {
+        Ok(None)
     }
 }
 

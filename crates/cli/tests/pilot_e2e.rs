@@ -56,6 +56,7 @@ fn pilot_multi_protocol_e2e_detects_all_five_ot_protocols_and_oui_vendors() {
         calendar: cal,
         iec62443_model: Some(iec),
         opcua_policy: Default::default(),
+        ..Default::default()
     });
 
     let mut alerts = Vec::new();

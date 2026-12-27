@@ -12,9 +12,9 @@ use std::net::{IpAddr, SocketAddr};
 
 use ed25519_dalek::VerifyingKey;
 use ot_detect::{
-    AlertDeduplicator, AssetRegistry, BaselineLearner, ChangeWindowCalendar, InventoryDiff,
-    OcsfAlert, PassiveInventory, RuleEngine, RuleSet, Severity, SuppressionRecord,
-    TransactionCorrelator, ZoneBaseline,
+    AlertDeduplicator, AlertPlane, AssetRegistry, BaselineLearner, ChangeWindowCalendar,
+    InventoryDiff, LivenessWatchdog, OcsfAlert, PassiveInventory, RuleEngine, RuleSet, Severity,
+    SuppressionRecord, TransactionCorrelator, ZoneBaseline,
 };
 use ot_events::{Protocol, SecurityEvent, Timestamp};
 use ot_iec62443::{ConduitEvaluator, ConduitViolation, FlowObservation, NetworkModel};
@@ -39,6 +39,14 @@ pub struct PilotEngineConfig {
     pub calendar: ChangeWindowCalendar,
     pub iec62443_model: Option<NetworkModel>,
     pub opcua_policy: OpcUaPolicyConfig,
+    /// Optional passive PLC/RTU silence watchdog timeout in seconds (`R-HLTH-001`).
+    pub watchdog_silence_secs: Option<i64>,
+    /// TCP ports serving Modbus RTU-over-TCP serial tunneling (e.g., Moxa NPort 4001/5001).
+    pub rtu_over_tcp_ports: Vec<u16>,
+    /// TCP ports monitored for unauthorized IT->OT remote access (`VNC`/`RDP`/`TeamViewer`, `R-REM-001`).
+    pub remote_access_ports: Vec<u16>,
+    /// Number of stream gaps before health-gating routes `tcp_stream_gap` to `OperationalHealth` (`R-HLTH-003`).
+    pub health_gate_gap_threshold: usize,
 }
 
 impl Default for PilotEngineConfig {
@@ -55,6 +63,10 @@ impl Default for PilotEngineConfig {
             calendar: ChangeWindowCalendar::default(),
             iec62443_model: None,
             opcua_policy: OpcUaPolicyConfig::default(),
+            watchdog_silence_secs: None,
+            rtu_over_tcp_ports: Vec::new(),
+            remote_access_ports: vec![3389, 5900, 5901, 5902, 5938],
+            health_gate_gap_threshold: 5,
         }
     }
 }
@@ -99,6 +111,11 @@ pub struct PilotEngine {
     dedup: Option<AlertDeduplicator>,
     conduit_eval: Option<ConduitEvaluator>,
     opcua_analyzer: OpcUaAnalyzer,
+    watchdog: Option<LivenessWatchdog>,
+    rtu_over_tcp_ports: Vec<u16>,
+    remote_access_ports: Vec<u16>,
+    health_gate_gap_threshold: usize,
+    stream_gap_count: usize,
     pub total_events: u64,
     pub total_alerts_emitted: u64,
     pub total_conduit_violations: u64,
@@ -146,6 +163,16 @@ impl PilotEngine {
             config.baselines,
             config.calendar,
         );
+        let watchdog = config.watchdog_silence_secs.map(|timeout| {
+            let monitored: BTreeSet<IpAddr> = config
+                .registry
+                .assets
+                .iter()
+                .filter(|a| a.role == ot_detect::AssetRole::ModbusSlave)
+                .map(|a| a.ip)
+                .collect();
+            LivenessWatchdog::new(timeout, 3, monitored)
+        });
 
         Self {
             sensor: config.sensor,
@@ -159,10 +186,54 @@ impl PilotEngine {
             dedup,
             conduit_eval,
             opcua_analyzer: OpcUaAnalyzer::new(opc_cfg),
+            watchdog,
+            rtu_over_tcp_ports: config.rtu_over_tcp_ports,
+            remote_access_ports: config.remote_access_ports,
+            health_gate_gap_threshold: config.health_gate_gap_threshold,
+            stream_gap_count: 0,
             total_events: 0,
             total_alerts_emitted: 0,
             total_conduit_violations: 0,
         }
+    }
+
+    pub fn sensor_name(&self) -> &str {
+        &self.sensor
+    }
+
+    pub fn zone_name(&self) -> &str {
+        &self.zone
+    }
+
+    pub fn rtu_over_tcp_ports(&self) -> &[u16] {
+        &self.rtu_over_tcp_ports
+    }
+
+    pub fn remote_access_ports(&self) -> &[u16] {
+        &self.remote_access_ports
+    }
+
+    /// Record a valid response from a PLC/RTU to keep its passive liveness watchdog armed & healthy.
+    pub fn observe_controller_response(&mut self, ip: IpAddr, port: u16, ts_secs: i64) {
+        if let Some(ref mut wd) = self.watchdog {
+            wd.observe_response(ip, port, ts_secs);
+        }
+    }
+
+    /// Poll the passive PLC/RTU liveness watchdog as of `now_secs`, emitting `R-HLTH-001` on silence.
+    pub fn poll_watchdog(&mut self, now_secs: i64) -> Vec<OcsfAlert> {
+        if self.shadow_mode {
+            return Vec::new();
+        }
+        let raw = match self.watchdog {
+            Some(ref mut wd) => wd.check_silence(now_secs, &self.sensor, &self.zone),
+            None => Vec::new(),
+        };
+        let mut out = Vec::new();
+        for a in raw {
+            self.push_alert(a, &mut out);
+        }
+        out
     }
 
     /// Record Ethernet MAC observed on the wire for OUI vendor inference.
@@ -176,10 +247,22 @@ impl PilotEngine {
         self.total_events += 1;
         let mut out = EngineOutput::default();
 
-        // 1. Passive inventory & baseline learning
+        // 1. Passive inventory, baseline learning & passive controller liveness watchdog
         self.inventory.observe_event(&ev);
         if let Some(ref mut learner) = self.learner {
             learner.observe(&ev);
+        }
+        if ev.direction == Some(ot_proto_modbus::Direction::Response)
+            && ev.malformed.is_none()
+            && let Some(ref mut wd) = self.watchdog
+        {
+            wd.observe_response(ev.src.ip(), ev.src.port(), ev.ts.secs);
+        }
+        let is_stream_gap = ev.malformed.as_ref().is_some_and(|m| {
+            m.reason == "tcp_stream_gap" || m.reason == "tcp_buffer_limit_exceeded"
+        });
+        if is_stream_gap {
+            self.stream_gap_count = self.stream_gap_count.saturating_add(1);
         }
 
         // 2. Request <-> Response correlation (Modbus)
@@ -214,13 +297,7 @@ impl PilotEngine {
 
         // 3. IEC 62443-3-2 conduit boundary check
         if let Some(ref eval) = self.conduit_eval {
-            let proto_name = match ev.proto {
-                Protocol::ModbusTcp => "modbus_tcp",
-                Protocol::OpcUa => "opcua",
-                Protocol::S7Comm => "s7comm",
-                Protocol::EtherNetIp => "ethernet_ip",
-                Protocol::BacnetIp => "bacnet_ip",
-            };
+            let proto_name = protocol_to_conduit_name(ev.proto);
             let violations = eval.evaluate(&FlowObservation {
                 src_ip: ev.src.ip(),
                 dst_ip: ev.dst.ip(),
@@ -254,7 +331,19 @@ impl PilotEngine {
         let decision = self.rule_engine.evaluate(&ev);
         out.suppressions = decision.suppressions;
         if !self.shadow_mode {
-            for alert in decision.alerts {
+            for mut alert in decision.alerts {
+                // Health-Gated Detection: under repeated SPAN/capture gaps, route gap anomalies
+                // to OperationalHealth (`R-HLTH-003`) so sensor drops do not flood the SOC as cyber attacks.
+                if is_stream_gap
+                    && alert.rule_id == "R-MOD-008"
+                    && self.stream_gap_count >= self.health_gate_gap_threshold
+                {
+                    alert.rule_id = "R-HLTH-003".to_owned();
+                    alert.alert_plane = AlertPlane::OperationalHealth;
+                    alert.title =
+                        "Passive capture SPAN/stream gap threshold exceeded (sensor health)"
+                            .to_owned();
+                }
                 self.push_alert(alert, &mut out.alerts);
             }
         }
@@ -262,7 +351,7 @@ impl PilotEngine {
         out
     }
 
-    /// Process a decoded S7comm, EtherNet/IP, or BACnet/IP critical security event
+    /// Process a decoded S7comm, EtherNet/IP, BACnet/IP, DNP3, PROFINET DCP, or RemoteAccess event
     /// through inventory, IEC 62443 conduit checks, and ATT&CK for ICS alerting.
     pub fn process_extra_protocol_event(
         &mut self,
@@ -278,13 +367,7 @@ impl PilotEngine {
         self.inventory.observe_event(&ev);
 
         if let Some(ref eval) = self.conduit_eval {
-            let proto_name = match ev.proto {
-                Protocol::ModbusTcp => "modbus_tcp",
-                Protocol::OpcUa => "opcua",
-                Protocol::S7Comm => "s7comm",
-                Protocol::EtherNetIp => "ethernet_ip",
-                Protocol::BacnetIp => "bacnet_ip",
-            };
+            let proto_name = protocol_to_conduit_name(ev.proto);
             let violations = eval.evaluate(&FlowObservation {
                 src_ip: ev.src.ip(),
                 dst_ip: ev.dst.ip(),
@@ -321,9 +404,16 @@ impl PilotEngine {
                 .registry
                 .by_ip(ev.src.ip())
                 .is_some_and(|a| a.role == ot_detect::AssetRole::EngineeringStation);
-            // Critical control actions (PLC Stop / Program Download / Reset / Reinitialize)
+            // Critical control actions (PLC Stop / Program Download / Reset / Reinitialize /
+            // DNP3 DirectOperate / PROFINET Reset / BACnet BBMD & Life Safety / Remote VNC)
             // always alert; regular writes alert if from non-engineering hosts.
-            let always_alert = matches!(tech, "T0816" | "T0843" | "T0858" | "T0813");
+            let always_alert = matches!(
+                tech,
+                "T0816" | "T0843" | "T0858" | "T0813" | "T0830" | "T0886"
+            ) || matches!(
+                rule_id,
+                "R-DNP3-001" | "R-PN-001" | "R-BAC-002" | "R-BAC-003" | "R-REM-001"
+            );
             if always_alert || !is_eng {
                 let alert = OcsfAlert::from_event(
                     &ev,
@@ -388,6 +478,7 @@ impl PilotEngine {
                     time_epoch_secs: oa.ts_secs,
                     severity: oa.severity,
                     severity_id: oa.severity.ocsf_id(),
+                    alert_plane: oa.alert_plane,
                     rule_id: oa.rule_id.clone(),
                     title: oa.title.clone(),
                     message: oa.detail.clone(),
@@ -469,5 +560,19 @@ impl PilotEngine {
             ntp_offset_ms: time_sync.as_ref().map_or(0.0, |t| t.ntp_offset_ms),
             ntp_authenticated: time_sync.as_ref().is_some_and(|t| t.ntp_authenticated),
         }
+    }
+}
+
+fn protocol_to_conduit_name(proto: Protocol) -> &'static str {
+    match proto {
+        Protocol::ModbusTcp => "modbus_tcp",
+        Protocol::ModbusRtuTcp => "modbus_rtu_tcp",
+        Protocol::OpcUa => "opcua",
+        Protocol::S7Comm => "s7comm",
+        Protocol::EtherNetIp => "ethernet_ip",
+        Protocol::BacnetIp => "bacnet_ip",
+        Protocol::Dnp3 => "dnp3",
+        Protocol::ProfinetDcp => "profinet_dcp",
+        Protocol::RemoteAccess => "remote_access",
     }
 }

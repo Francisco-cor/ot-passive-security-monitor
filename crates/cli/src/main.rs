@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 use ot_capture::{LiveCaptureConfig, LivePcapReader};
-use ot_detect::{AssetRegistry, ChangeWindowCalendar, OcsfAlert, RuleSet, ZoneBaseline};
+use ot_detect::{
+    AssetRegistry, ChangeWindowCalendar, OcsfAlert, RuleSet, VerticalProfile, ZoneBaseline,
+};
 use ot_events::{EventContext, SecurityEvent, Timestamp};
 use ot_flow::{
     DetectedProtocol, FlowConfig, FlowDirection, FlowEvent, FlowTable, GapReason, StreamEvent,
@@ -76,6 +78,10 @@ struct Args {
     /// Enable full pilot detection mode (Modbus + OPC UA + Inventory + ATT&CK rules + IEC 62443).
     #[arg(long)]
     detect: bool,
+
+    /// Load a complete industry vertical pack (`automotive-mx`, `water-us`, `datacenter-bms-us`, or path to `profile.yaml`).
+    #[arg(long)]
+    profile: Option<PathBuf>,
 
     /// Shadow / dry-run calibration mode (learns inventory & baseline without firing SIEM alerts).
     #[arg(long)]
@@ -143,9 +149,55 @@ struct Args {
 }
 
 fn load_pilot_engine(args: &Args) -> Result<PilotEngine, String> {
-    let registry = match &args.registry {
+    let loaded_profile = match &args.profile {
+        Some(spec) => Some(VerticalProfile::load(spec)?),
+        None => None,
+    };
+
+    let zone = if args.zone != "cell-a" {
+        args.zone.clone()
+    } else if let Some((ref prof, _)) = loaded_profile {
+        prof.zone.clone()
+    } else {
+        args.zone.clone()
+    };
+
+    let registry_path = args.registry.clone().or_else(|| {
+        loaded_profile
+            .as_ref()
+            .map(|(p, dir)| p.resolve_file(dir, &p.registry_path))
+    });
+    let rules_path = args.rules.clone().or_else(|| {
+        loaded_profile
+            .as_ref()
+            .map(|(p, dir)| p.resolve_file(dir, &p.rules_path))
+    });
+    let baseline_path = args.baseline.clone().or_else(|| {
+        loaded_profile.as_ref().and_then(|(p, dir)| {
+            p.baseline_path
+                .as_deref()
+                .map(|rel| p.resolve_file(dir, rel))
+        })
+    });
+    let change_windows_path = args.change_windows.clone().or_else(|| {
+        loaded_profile.as_ref().and_then(|(p, dir)| {
+            p.change_windows_path
+                .as_deref()
+                .map(|rel| p.resolve_file(dir, rel))
+        })
+    });
+    let iec_path = args.iec62443.clone().or_else(|| {
+        loaded_profile.as_ref().and_then(|(p, dir)| {
+            p.iec62443_path
+                .as_deref()
+                .map(|rel| p.resolve_file(dir, rel))
+        })
+    });
+
+    let registry = match &registry_path {
         Some(p) => {
-            let s = fs::read_to_string(p).map_err(|e| format!("read registry: {e}"))?;
+            let s = fs::read_to_string(p)
+                .map_err(|e| format!("read registry '{}': {e}", p.display()))?;
             AssetRegistry::from_yaml(&s).map_err(|e| format!("parse registry YAML: {e}"))?
         }
         None => AssetRegistry::default(),
@@ -157,38 +209,52 @@ fn load_pilot_engine(args: &Args) -> Result<PilotEngine, String> {
             .ok_or("--signed-rules requires --verify-key <64-hex-chars>")?;
         let raw = fs::read_to_string(signed_path).map_err(|e| format!("read signed rules: {e}"))?;
         load_signed_ruleset(&raw, vk)?
-    } else if let Some(p) = &args.rules {
-        let s = fs::read_to_string(p).map_err(|e| format!("read rules: {e}"))?;
+    } else if let Some(p) = &rules_path {
+        let s = fs::read_to_string(p).map_err(|e| format!("read rules '{}': {e}", p.display()))?;
         RuleSet::from_yaml(&s).map_err(|e| format!("parse rules YAML: {e}"))?
     } else {
         RuleSet::default_modbus_rules()
     };
-    let baselines = match &args.baseline {
+    let baselines = match &baseline_path {
         Some(p) => {
-            let s = fs::read_to_string(p).map_err(|e| format!("read baseline: {e}"))?;
+            let s = fs::read_to_string(p)
+                .map_err(|e| format!("read baseline '{}': {e}", p.display()))?;
             vec![ZoneBaseline::from_yaml(&s).map_err(|e| format!("parse baseline YAML: {e}"))?]
         }
         None => Vec::new(),
     };
-    let calendar = match &args.change_windows {
+    let calendar = match &change_windows_path {
         Some(p) => {
-            let s = fs::read_to_string(p).map_err(|e| format!("read change windows: {e}"))?;
+            let s = fs::read_to_string(p)
+                .map_err(|e| format!("read change windows '{}': {e}", p.display()))?;
             ChangeWindowCalendar::from_yaml(&s)
                 .map_err(|e| format!("parse change windows YAML: {e}"))?
         }
         None => ChangeWindowCalendar::default(),
     };
-    let iec62443_model = match &args.iec62443 {
+    let iec62443_model = match &iec_path {
         Some(p) => {
-            let s = fs::read_to_string(p).map_err(|e| format!("read iec62443 model: {e}"))?;
+            let s = fs::read_to_string(p)
+                .map_err(|e| format!("read iec62443 model '{}': {e}", p.display()))?;
             Some(NetworkModel::from_yaml(&s).map_err(|e| format!("parse iec62443 YAML: {e}"))?)
         }
         None => None,
     };
 
+    let (watchdog_silence_secs, rtu_over_tcp_ports, remote_access_ports, health_gate_gap_threshold) =
+        match loaded_profile {
+            Some((prof, _)) => (
+                prof.watchdog_silence_secs,
+                prof.rtu_over_tcp_ports,
+                prof.remote_access_ports,
+                prof.health_gate_gap_threshold,
+            ),
+            None => (None, Vec::new(), vec![3389, 5900, 5901, 5902, 5938], 5),
+        };
+
     Ok(PilotEngine::new(PilotEngineConfig {
         sensor: args.sensor.clone(),
-        zone: args.zone.clone(),
+        zone,
         shadow_mode: args.shadow,
         dedup_window_secs: args.dedup_secs,
         learning_end_secs: args.learn_baseline_out.as_ref().map(|_| i64::MAX),
@@ -198,6 +264,10 @@ fn load_pilot_engine(args: &Args) -> Result<PilotEngine, String> {
         calendar,
         iec62443_model,
         opcua_policy: Default::default(),
+        watchdog_silence_secs,
+        rtu_over_tcp_ports,
+        remote_access_ports,
+        health_gate_gap_threshold,
     }))
 }
 
@@ -238,6 +308,7 @@ fn main() {
     });
 
     let detect_mode = args.detect
+        || args.profile.is_some()
         || args.shadow
         || args.registry.is_some()
         || args.rules.is_some()
@@ -251,10 +322,9 @@ fn main() {
     let bpf_filter = match &args.bpf {
         Some(f) if f.trim().is_empty() => None,
         Some(f) => Some(f.clone()),
-        None if detect_mode => Some(format!(
-            "tcp port {} or tcp port 4840 or tcp port 102 or tcp port 44818 or udp port 47808",
-            args.port
-        )),
+        // In detect/profile mode, default to no BPF filter so VLAN 802.1Q, L2 PROFINET DCP (0x8892),
+        // DNP3, RTU-over-TCP gateways, and VNC/RDP sessions are never silently dropped.
+        None if detect_mode => None,
         None => Some(format!("tcp port {}", args.port)),
     };
 

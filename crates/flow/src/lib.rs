@@ -7,8 +7,8 @@ pub mod reassembly;
 pub mod table;
 
 pub use packet::{
-    DetectedProtocol, PacketError, TcpFlags, TcpSegment, UdpDatagram, detect_tcp_protocol_hint,
-    format_mac, parse_tcp_packet, parse_udp_packet,
+    DetectedProtocol, L2OtFrame, PacketError, TcpFlags, TcpSegment, UdpDatagram,
+    detect_tcp_protocol_hint, format_mac, parse_l2_ot_frame, parse_tcp_packet, parse_udp_packet,
 };
 pub use reassembly::{GapReason, StreamEvent, TcpStreamReassembler};
 pub use table::{
