@@ -781,6 +781,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-iec62443"
+version = "0.1.0"
+dependencies = [
+ "ot-detect",
+ "ot-events",
+ "ot-proto-modbus",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror",
+]
+
+[[package]]
 name = "ot-monitor"
 version = "0.1.0"
 dependencies = [

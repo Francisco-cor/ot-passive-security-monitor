@@ -1,0 +1,15 @@
+[package]
+name = "ot-iec62443"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "IEC 62443-3-2 zones & conduits as code, IEC 62443-3-3 requirement mapping, asset risk scoring, and G1/G2/G3 integration contracts."
+
+[dependencies]
+ot-detect.workspace = true
+ot-events.workspace = true
+ot-proto-modbus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true

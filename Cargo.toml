@@ -8,6 +8,7 @@ members = [
     "crates/events",
     "crates/detect",
     "crates/ops",
+    "crates/iec62443",
     "crates/cli",
 ]
 
@@ -39,3 +40,4 @@ ot-proto-opcua = { path = "crates/proto-opcua" }
 ot-events = { path = "crates/events" }
 ot-detect = { path = "crates/detect" }
 ot-ops = { path = "crates/ops" }
+ot-iec62443 = { path = "crates/iec62443" }

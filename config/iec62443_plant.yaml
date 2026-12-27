@@ -1,0 +1,44 @@
+version: "1.0.0"
+site: "Planta Piloto Lab — G4"
+
+zones:
+  - id: enterprise-it
+    name: "Enterprise / Office IT"
+    purdue_level: 4
+    sl_target: Sl1
+    subnets:
+      - "10.10.99.0/24"
+
+  - id: ot-dmz
+    name: "Industrial DMZ (IIoT Gateways / Historian)"
+    purdue_level: 3
+    sl_target: Sl2
+    subnets:
+      - "10.10.2.0/24"
+
+  - id: cell-a-control
+    name: "Cell A Control Network (PLCs & Engineering)"
+    purdue_level: 1
+    sl_target: Sl3
+    subnets:
+      - "10.10.1.0/24"
+
+conduits:
+  - id: C-DMZ-TO-CELL-A-READ
+    from_zone: ot-dmz
+    to_zone: cell-a-control
+    sl_target: Sl3
+    allowed_protocols:
+      - modbus_tcp
+      - opcua
+    require_encryption: false
+    allow_writes: false
+
+  - id: C-CELL-A-TO-DMZ-OPCUA
+    from_zone: cell-a-control
+    to_zone: ot-dmz
+    sl_target: Sl3
+    allowed_protocols:
+      - opcua
+    require_encryption: true
+    allow_writes: false
