@@ -1,0 +1,214 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use thiserror::Error;
+
+/// Standard libpcap link-layer header types.
+pub const DLT_NULL: i32 = 0;
+pub const DLT_EN10MB: i32 = 1;
+pub const DLT_RAW: i32 = 101;
+pub const DLT_LINUX_SLL: i32 = 113;
+pub const DLT_LINUX_SLL2: i32 = 276;
+
+/// Parsed TCP header flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TcpFlags {
+    pub fin: bool,
+    pub syn: bool,
+    pub rst: bool,
+    pub psh: bool,
+    pub ack: bool,
+}
+
+impl TcpFlags {
+    pub const fn from_byte(b: u8) -> Self {
+        Self {
+            fin: b & 0x01 != 0,
+            syn: b & 0x02 != 0,
+            rst: b & 0x04 != 0,
+            psh: b & 0x08 != 0,
+            ack: b & 0x10 != 0,
+        }
+    }
+}
+
+/// Zero-copy parsed L3/L4 TCP segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TcpSegment<'a> {
+    pub src_ip: IpAddr,
+    pub dst_ip: IpAddr,
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub seq: u32,
+    pub ack: u32,
+    pub flags: TcpFlags,
+    pub payload: &'a [u8],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum PacketError {
+    #[error("unsupported linktype {0}")]
+    UnsupportedLinkType(i32),
+    #[error("truncated {layer} header")]
+    Truncated { layer: &'static str },
+    #[error("invalid IPv4 header length {0}")]
+    InvalidIpv4HeaderLen(usize),
+    #[error("invalid TCP data offset {0}")]
+    InvalidTcpDataOffset(usize),
+}
+
+/// Parse a raw link-layer frame into a zero-copy `TcpSegment`.
+/// Returns `Ok(None)` for non-IP or non-TCP frames (e.g., ARP, UDP, ICMP, IPv4 fragments).
+pub fn parse_tcp_packet(linktype: i32, data: &[u8]) -> Result<Option<TcpSegment<'_>>, PacketError> {
+    let (ethertype, l3) = match linktype {
+        DLT_EN10MB => parse_ethernet(data)?,
+        DLT_LINUX_SLL => parse_linux_sll(data)?,
+        DLT_LINUX_SLL2 => parse_linux_sll2(data)?,
+        DLT_RAW => {
+            let version = data.first().ok_or(PacketError::Truncated { layer: "raw_ip" })? >> 4;
+            match version {
+                4 => (0x0800, data),
+                6 => (0x86DD, data),
+                _ => return Ok(None),
+            }
+        }
+        DLT_NULL => {
+            if data.len() < 4 {
+                return Err(PacketError::Truncated { layer: "null_loopback" });
+            }
+            let family = u32::from_ne_bytes([data[0], data[1], data[2], data[3]]);
+            match family {
+                2 => (0x0800, &data[4..]),
+                24 | 28 | 30 => (0x86DD, &data[4..]),
+                _ => return Ok(None),
+            }
+        }
+        other => return Err(PacketError::UnsupportedLinkType(other)),
+    };
+
+    match ethertype {
+        0x0800 => parse_ipv4_tcp(l3),
+        0x86DD => parse_ipv6_tcp(l3),
+        _ => Ok(None),
+    }
+}
+
+fn parse_ethernet(data: &[u8]) -> Result<(u16, &[u8]), PacketError> {
+    if data.len() < 14 {
+        return Err(PacketError::Truncated { layer: "ethernet" });
+    }
+    let mut ethertype = u16::from_be_bytes([data[12], data[13]]);
+    let mut offset = 14usize;
+    // Peel up to 2 VLAN tags (802.1Q / 802.1ad)
+    for _ in 0..2 {
+        if ethertype == 0x8100 || ethertype == 0x88A8 {
+            if data.len() < offset + 4 {
+                return Err(PacketError::Truncated { layer: "vlan" });
+            }
+            ethertype = u16::from_be_bytes([data[offset + 2], data[offset + 3]]);
+            offset += 4;
+        } else {
+            break;
+        }
+    }
+    Ok((ethertype, &data[offset..]))
+}
+
+fn parse_linux_sll(data: &[u8]) -> Result<(u16, &[u8]), PacketError> {
+    if data.len() < 16 {
+        return Err(PacketError::Truncated { layer: "linux_sll" });
+    }
+    let ethertype = u16::from_be_bytes([data[14], data[15]]);
+    Ok((ethertype, &data[16..]))
+}
+
+fn parse_linux_sll2(data: &[u8]) -> Result<(u16, &[u8]), PacketError> {
+    if data.len() < 20 {
+        return Err(PacketError::Truncated { layer: "linux_sll2" });
+    }
+    let ethertype = u16::from_be_bytes([data[0], data[1]]);
+    Ok((ethertype, &data[20..]))
+}
+
+fn parse_ipv4_tcp(ip: &[u8]) -> Result<Option<TcpSegment<'_>>, PacketError> {
+    if ip.len() < 20 {
+        return Err(PacketError::Truncated { layer: "ipv4" });
+    }
+    if (ip[0] >> 4) != 4 {
+        return Ok(None);
+    }
+    let ihl = usize::from(ip[0] & 0x0F) * 4;
+    if ihl < 20 || ip.len() < ihl {
+        return Err(PacketError::InvalidIpv4HeaderLen(ihl));
+    }
+    let total_len = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
+    if total_len < ihl {
+        return Err(PacketError::Truncated { layer: "ipv4_total_len" });
+    }
+    // Check IPv4 fragmentation flags (MF bit or non-zero fragment offset)
+    let frag_field = u16::from_be_bytes([ip[6], ip[7]]);
+    if (frag_field & 0x3FFF) != 0 {
+        return Ok(None);
+    }
+    // Protocol 6 == TCP
+    if ip[9] != 6 {
+        return Ok(None);
+    }
+
+    let ip_end = total_len.min(ip.len());
+    let src_ip = IpAddr::V4(Ipv4Addr::new(ip[12], ip[13], ip[14], ip[15]));
+    let dst_ip = IpAddr::V4(Ipv4Addr::new(ip[16], ip[17], ip[18], ip[19]));
+
+    parse_tcp_header(src_ip, dst_ip, &ip[ihl..ip_end]).map(Some)
+}
+
+fn parse_ipv6_tcp(ip: &[u8]) -> Result<Option<TcpSegment<'_>>, PacketError> {
+    if ip.len() < 40 {
+        return Err(PacketError::Truncated { layer: "ipv6" });
+    }
+    if (ip[0] >> 4) != 6 {
+        return Ok(None);
+    }
+    let payload_len = usize::from(u16::from_be_bytes([ip[4], ip[5]]));
+    let next_hdr = ip[6];
+    if next_hdr != 6 {
+        return Ok(None);
+    }
+    let mut src_bytes = [0u8; 16];
+    let mut dst_bytes = [0u8; 16];
+    src_bytes.copy_from_slice(&ip[8..24]);
+    dst_bytes.copy_from_slice(&ip[24..40]);
+    let src_ip = IpAddr::V6(Ipv6Addr::from(src_bytes));
+    let dst_ip = IpAddr::V6(Ipv6Addr::from(dst_bytes));
+
+    let end = (40 + payload_len).min(ip.len());
+    parse_tcp_header(src_ip, dst_ip, &ip[40..end]).map(Some)
+}
+
+fn parse_tcp_header(
+    src_ip: IpAddr,
+    dst_ip: IpAddr,
+    tcp: &[u8],
+) -> Result<TcpSegment<'_>, PacketError> {
+    if tcp.len() < 20 {
+        return Err(PacketError::Truncated { layer: "tcp" });
+    }
+    let src_port = u16::from_be_bytes([tcp[0], tcp[1]]);
+    let dst_port = u16::from_be_bytes([tcp[2], tcp[3]]);
+    let seq = u32::from_be_bytes([tcp[4], tcp[5], tcp[6], tcp[7]]);
+    let ack = u32::from_be_bytes([tcp[8], tcp[9], tcp[10], tcp[11]]);
+    let data_offset = usize::from(tcp[12] >> 4) * 4;
+    if data_offset < 20 || tcp.len() < data_offset {
+        return Err(PacketError::InvalidTcpDataOffset(data_offset));
+    }
+    let flags = TcpFlags::from_byte(tcp[13]);
+    let payload = &tcp[data_offset..];
+    Ok(TcpSegment {
+        src_ip,
+        dst_ip,
+        src_port,
+        dst_port,
+        seq,
+        ack,
+        flags,
+        payload,
+    })
+}

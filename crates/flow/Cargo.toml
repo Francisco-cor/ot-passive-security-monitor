@@ -1,0 +1,12 @@
+[package]
+name = "ot-flow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "5-tuple flow table and bounded TCP stream reassembly in safe Rust."
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
