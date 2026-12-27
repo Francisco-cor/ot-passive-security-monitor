@@ -1,0 +1,70 @@
+name: "US Data Center BMS & EPMS 24h Emulation (BACnet Deep + UPS Modbus)"
+start_epoch_secs: 1700000000
+duration_secs: 86400
+poll_interval_secs: 15
+tcp_noise_rate: 0.03
+
+incidents:
+  # --- Benign normal operations (MUST produce 0 alerts) ---
+  - id: DC-NORM-BACNET-LOOP
+    offset_secs: 1800
+    description: "Approved BMS ReadProperty, WriteProperty Priority 14, Priority 1 NULL Relinquish & decoy 0x49 0x01 at Priority 16 (0 FP)"
+    kind:
+      type: bacnet_normal_control_and_relinquish
+
+  - id: DC-NORM-UPS-MAINT
+    offset_secs: 4200
+    description: "Scheduled UPS threshold adjustment inside CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1880
+
+  # --- Operational Health plane faults ---
+  - id: DC-HLTH-EPMS-SILENCE
+    offset_secs: 18000
+    description: "EPMS UPS controller stops responding for 120s (LivenessWatchdog R-HLTH-001)"
+    kind:
+      type: plc_liveness_silence
+      duration_secs: 120
+
+  - id: DC-HLTH-SPANGAP
+    offset_secs: 28000
+    description: "SPAN congestion drops TCP segment on EPMS trunk -> Health-Gated OperationalHealth R-HLTH-003"
+    kind:
+      type: span_packet_loss_gap
+
+  # --- CyberAttack SecurityThreat plane ---
+  - id: DC-ATK-BBMD-HIJACK
+    offset_secs: 36000
+    description: "BACnet/IP BBMD Write-BDT (0x01) + Register-Foreign-Device (0x05) hijack (R-BAC-002 + R-IEC-001)"
+    kind:
+      type: bacnet_bbmd_hijack
+
+  - id: DC-ATK-LIFESAFETY-P1
+    offset_secs: 48000
+    description: "BACnet/IP WriteProperty latches Life Safety Priority 1 on chilled-water valve blocking Priority 8 operator (R-BAC-003)"
+    kind:
+      type: bacnet_life_safety_override
+
+  - id: DC-ATK-UPS-SABOTAGE
+    offset_secs: 60000
+    description: "Unauthorized IT host writes UPS breaker register & sends FC 0x08 Restart (R-MOD-001 + R-MOD-003)"
+    kind:
+      type: unauthorized_modbus_write
+      register: 0
+      value: 2900
+
+  - id: DC-ATK-UPS-RESTART
+    offset_secs: 64000
+    description: "Remote Modbus FC 0x08 Restart Communications targeting UPS/PDU controller (R-MOD-003)"
+    kind:
+      type: modbus_remote_restart_fc08
+
+  - id: DC-ATK-G3-DCIM-BREACH
+    offset_secs: 76000
+    description: "Compromised read-only DCIM gateway issues Modbus write to UPS (R-G3-001)"
+    kind:
+      type: g3_gateway_compromise_write
+      register: 0
+      value: 2100

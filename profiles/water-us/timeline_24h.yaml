@@ -1,0 +1,71 @@
+name: "US Water & Wastewater 24h Emulation (Oldsmar / Unitronics / DNP3)"
+start_epoch_secs: 1700000000
+duration_secs: 86400
+poll_interval_secs: 15
+tcp_noise_rate: 0.03
+
+incidents:
+  # --- Benign normal operations (MUST produce 0 alerts) ---
+  - id: WTR-NORM-RTU-TCP
+    offset_secs: 1800
+    description: "Benign Modbus RTU-over-TCP polling via Moxa NPort gateway on TCP/4001 (0 FP on R-MOD-008)"
+    kind:
+      type: modbus_rtu_normal_poll
+
+  - id: WTR-NORM-DNP3-READ
+    offset_secs: 3000
+    description: "Benign SCADA master DNP3 READ (0x01) + outstation RESPONSE (0x81) on TCP/20000"
+    kind:
+      type: dnp3_normal_read_poll
+
+  - id: WTR-NORM-CHEM-MAINT
+    offset_secs: 4200
+    description: "Scheduled NaOH dosing trim inside approved change window CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1860
+
+  # --- Operational Health plane faults ---
+  - id: WTR-HLTH-RTU-SILENCE
+    offset_secs: 18000
+    description: "Remote lift-station PLC/RTU freezes silent for 120s (passive LivenessWatchdog R-HLTH-001)"
+    kind:
+      type: plc_liveness_silence
+      duration_secs: 120
+
+  - id: WTR-HLTH-ITSCAN
+    offset_secs: 28000
+    description: "Accidental municipal IT scanner probes treatment PLC (R-MOD-006 + R-MOD-005)"
+    kind:
+      type: accidental_it_scan
+      probe_count: 8
+
+  # --- CyberAttack SecurityThreat plane ---
+  - id: WTR-ATK-VNC-OLDSMAR
+    offset_secs: 36000
+    description: "Oldsmar / CISA AA25-343A unauthorized VNC (RFB 003.008) session from IT to OT HMI (R-REM-001)"
+    kind:
+      type: remote_access_vnc_breach
+
+  - id: WTR-ATK-NAOH-SPIKE
+    offset_secs: 45000
+    description: "Compromised workstation writes out-of-baseline chemical dosing registers (R-MOD-010)"
+    kind:
+      type: frosty_goop_register_tamper
+      start_register: 400
+      count: 3
+
+  - id: WTR-ATK-DNP3-SABOTAGE
+    offset_secs: 60000
+    description: "DNP3 DISABLE_UNSOLICITED + DIRECT_OPERATE + COLD_RESTART against pumping RTU (R-DNP3-001)"
+    kind:
+      type: dnp3_direct_operate_and_restart
+
+  - id: WTR-ATK-PUMP-WRITE
+    offset_secs: 72000
+    description: "Unauthorized office host writes pump pressure setpoint directly (R-MOD-001 + R-IEC-001)"
+    kind:
+      type: unauthorized_modbus_write
+      register: 0
+      value: 2900

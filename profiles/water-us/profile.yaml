@@ -1,0 +1,20 @@
+id: water-us
+name: "US Water & Wastewater Systems (Treatment & Remote Pumping)"
+region: US
+sector: water_wastewater_utility
+description: "Municipal water treatment & remote pump stations: Modbus/TCP, Modbus RTU-over-TCP (Moxa NPort serial gateways), DNP3 (IEEE 1815), VNC/TeamViewer IT->OT remote access detection, and passive RTU Liveness Watchdog."
+zone: cell-a
+enabled_protocols:
+  - modbus_tcp
+  - modbus_rtu_tcp
+  - dnp3
+  - remote_access
+registry_path: ../../config/registry_lab.yaml
+rules_path: ../../config/rules/modbus_default.yaml
+baseline_path: ../../config/baseline_cell_a.yaml
+change_windows_path: ../../config/change_windows.yaml
+iec62443_path: iec62443.yaml
+watchdog_silence_secs: 60
+rtu_over_tcp_ports: [4001, 5001]
+remote_access_ports: [3389, 5900, 5901, 5902, 5938]
+health_gate_gap_threshold: 5

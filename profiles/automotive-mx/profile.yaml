@@ -1,0 +1,22 @@
+id: automotive-mx
+name: "Manufactura Automotriz México (Estampado · Soldadura · Pintura)"
+region: MX
+sector: automotive_discrete_manufacturing
+description: "Celda automotriz Tier-1/OEM en México: prensas Modbus/TCP, hornos Siemens S7comm, robots/bandas EtherNet/IP CIP, PROFINET DCP L2 y OPC UA MES."
+zone: cell-a
+enabled_protocols:
+  - modbus_tcp
+  - opcua
+  - s7comm
+  - ethernet_ip
+  - profinet_dcp
+  - remote_access
+registry_path: ../../config/registry_lab.yaml
+rules_path: ../../config/rules/modbus_default.yaml
+baseline_path: ../../config/baseline_cell_a.yaml
+change_windows_path: ../../config/change_windows.yaml
+iec62443_path: iec62443.yaml
+watchdog_silence_secs: 90
+rtu_over_tcp_ports: []
+remote_access_ports: [3389, 5900, 5901, 5902, 5938]
+health_gate_gap_threshold: 5

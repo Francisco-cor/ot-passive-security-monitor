@@ -1,0 +1,20 @@
+id: datacenter-bms-us
+name: "US Critical Data Center BMS & EPMS (Chillers/CRAHs + UPS/PDU)"
+region: US
+sector: datacenter_bms_epms
+description: "Hyperscale / colocation data center cooling & power infrastructure: deep BACnet/IP (BBMD hijack + Life Safety Priority 1–2 override detection), Modbus/TCP EPMS (UPS/PDU/generators), and strict IT-to-BMS IEC 62443 isolation."
+zone: cell-a
+enabled_protocols:
+  - bacnet_ip
+  - modbus_tcp
+  - opcua
+  - remote_access
+registry_path: ../../config/registry_lab.yaml
+rules_path: ../../config/rules/modbus_default.yaml
+baseline_path: ../../config/baseline_cell_a.yaml
+change_windows_path: ../../config/change_windows.yaml
+iec62443_path: iec62443.yaml
+watchdog_silence_secs: 60
+rtu_over_tcp_ports: []
+remote_access_ports: [3389, 5900, 5901, 5902, 5938]
+health_gate_gap_threshold: 1

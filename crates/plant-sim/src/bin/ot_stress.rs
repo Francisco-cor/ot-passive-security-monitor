@@ -31,7 +31,10 @@ use ot_proto_opcua::{OpcUaStreamDecoder, encode_hel, parse_chunk};
 use ot_proto_ot_extra::bacnet::encode_bacnet_confirmed;
 use ot_proto_ot_extra::enip::encode_enip_send_rr_cip;
 use ot_proto_ot_extra::s7comm::encode_s7_job;
-use ot_proto_ot_extra::{parse_bacnet_ip, parse_enip, parse_s7_tpkt};
+use ot_proto_ot_extra::{
+    parse_bacnet_ip, parse_dnp3, parse_enip, parse_modbus_rtu_over_tcp, parse_profinet_dcp,
+    parse_s7_tpkt,
+};
 use serde::Serialize;
 
 #[derive(Debug, Parser)]
@@ -165,6 +168,7 @@ fn run_soak_1m(total_packets: u64) -> SoakResult {
         calendar: cal,
         iec62443_model: Some(iec),
         opcua_policy: Default::default(),
+        ..Default::default()
     });
 
     let psh_ack = TcpFlags {
@@ -413,10 +417,13 @@ fn run_fuzz_storm(frames_per_proto: u64) -> FuzzStormResult {
         let _ = parse_s7_tpkt(slice);
         let _ = parse_enip(slice);
         let _ = parse_bacnet_ip(slice);
+        let _ = parse_dnp3(slice);
+        let _ = parse_profinet_dcp(slice);
+        let _ = parse_modbus_rtu_over_tcp(slice, true);
     }
 
     let elapsed = t0.elapsed().as_secs_f64();
-    let total_calls = frames_per_proto * 8;
+    let total_calls = frames_per_proto * 11;
     FuzzStormResult {
         mutated_frames_per_protocol: frames_per_proto,
         total_parse_calls: total_calls,

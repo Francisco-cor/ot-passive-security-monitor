@@ -1,0 +1,35 @@
+version: "1.0.0"
+site: "Planta Automotriz MX — Celda Estampado y Soldadura"
+
+zones:
+  - id: corp-it-mx
+    name: "Enterprise IT / Oficina Planta"
+    purdue_level: 4
+    sl_target: Sl1
+    subnets:
+      - "10.10.99.0/24"
+
+  - id: mes-dmz
+    name: "MES / IIoT Industrial DMZ"
+    purdue_level: 3
+    sl_target: Sl2
+    subnets:
+      - "10.10.2.0/24"
+
+  - id: automotive-cell-a
+    name: "Celda A — Prensa, Robots PROFINET/ENIP & Horno S7"
+    purdue_level: 1
+    sl_target: Sl3
+    subnets:
+      - "10.10.1.0/24"
+
+conduits:
+  - id: C-MES-TO-CELL-READ
+    from_zone: mes-dmz
+    to_zone: automotive-cell-a
+    sl_target: Sl3
+    allowed_protocols:
+      - modbus_tcp
+      - opcua
+    require_encryption: false
+    allow_writes: false

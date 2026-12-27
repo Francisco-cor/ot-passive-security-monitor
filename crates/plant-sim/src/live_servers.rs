@@ -90,10 +90,27 @@ impl LivePlant {
                 st.opcua_security_none_active = true;
                 st.plc2_program_version += 1;
             }
+            IncidentKind::ProfinetDcpResetAttack => {
+                st.plc2_running = false;
+                st.refresh_alarms();
+            }
+            IncidentKind::BacnetLifeSafetyOverride => {
+                st.chiller_setpoint_c = 22.0;
+                st.step(20, &mut rng);
+            }
             IncidentKind::TransientPlcBusyException
             | IncidentKind::HmiRetryStorm { .. }
             | IncidentKind::PlcConnectionExhaustion { .. }
             | IncidentKind::ContractorShadowLaptop
+            | IncidentKind::ProfinetDcpBenignBoot
+            | IncidentKind::OpcUaExpiringCert
+            | IncidentKind::ModbusRtuNormalPoll
+            | IncidentKind::Dnp3NormalReadPoll
+            | IncidentKind::Dnp3DirectOperateAndRestart
+            | IncidentKind::RemoteAccessVncBreach
+            | IncidentKind::PlcLivenessSilence { .. }
+            | IncidentKind::BacnetNormalControlAndRelinquish
+            | IncidentKind::BacnetBbmdHijack
             | IncidentKind::BacnetWhoIsDiscovery
             | IncidentKind::AccidentalItScan { .. }
             | IncidentKind::SpanPacketLossGap

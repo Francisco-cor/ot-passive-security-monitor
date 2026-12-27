@@ -66,20 +66,47 @@ pub enum IncidentKind {
     /// Attack (PIPEDREAM / INCONTROLLER AA22-103A, S1045): Modular cross-protocol sweep across
     /// Modbus/TCP FC 43, OPC UA `SecurityPolicy#None`, and Siemens S7comm (`R-OPC-001` + `R-MOD-006` + `R-S7-001`).
     PipedreamMultiProtoSweep,
+    /// Normal (Automotive MX): PROFINET DCP L2 `Hello` (`0xFEFC`) + `Control/Response` (`0x05/0x04`) over 802.1Q VLAN (0 alerts!).
+    ProfinetDcpBenignBoot,
+    /// Attack (Automotive MX): Unauthorized L2 PROFINET DCP `Identify All` + `Set NameOfStation` + `ResetToFactory` (`R-PN-001`).
+    ProfinetDcpResetAttack,
+    /// Operational health (Automotive MX): OPC UA peer presents X.509 DER cert expiring in 10 days (`R-HLTH-002`).
+    OpcUaExpiringCert,
+    /// Normal (Water US): Valid Modbus RTU-over-TCP polling via Moxa NPort gateway on TCP/4001 (0 alerts!).
+    ModbusRtuNormalPoll,
+    /// Normal (Water US): Approved SCADA master DNP3 `READ (0x01)` polling + outstation `RESPONSE (0x81)` (0 alerts!).
+    Dnp3NormalReadPoll,
+    /// Attack (Water US): DNP3 `DISABLE_UNSOLICITED` + `DIRECT_OPERATE` + `COLD_RESTART` (`R-DNP3-001`).
+    Dnp3DirectOperateAndRestart,
+    /// Attack (Water US — Oldsmar / CISA AA25-343A): Unauthorized VNC (`RFB 003.008\n`) crossing IT->OT (`R-REM-001`).
+    RemoteAccessVncBreach,
+    /// Operational health (Water US / Data Center US): Controller goes silent beyond watchdog timeout (`R-HLTH-001`).
+    PlcLivenessSilence { duration_secs: i64 },
+    /// Normal (Data Center US): Approved BMS `ReadProperty`, `WriteProperty` Priority 14, Priority 1 NULL Relinquish & decoy `0x49 0x01` (0 alerts!).
+    BacnetNormalControlAndRelinquish,
+    /// Attack (Data Center US): BACnet/IP BBMD `Write-BDT (0x01)` + `Register-Foreign-Device (0x05)` (`R-BAC-002`).
+    BacnetBbmdHijack,
+    /// Attack (Data Center US): BACnet/IP `WriteProperty` latching Life Safety Priority 1 on chiller valve (`R-BAC-003`).
+    BacnetLifeSafetyOverride,
 }
 
 impl IncidentKind {
     pub const fn category(&self) -> EventCategory {
         match self {
-            Self::ApprovedMaintenanceWrite { .. } | Self::TransientPlcBusyException => {
-                EventCategory::Maintenance
-            }
+            Self::ApprovedMaintenanceWrite { .. }
+            | Self::TransientPlcBusyException
+            | Self::ProfinetDcpBenignBoot
+            | Self::ModbusRtuNormalPoll
+            | Self::Dnp3NormalReadPoll
+            | Self::BacnetNormalControlAndRelinquish => EventCategory::Maintenance,
             Self::PlcLatencySpike { .. }
             | Self::AccidentalItScan { .. }
             | Self::SpanPacketLossGap
             | Self::HmiRetryStorm { .. }
             | Self::PlcConnectionExhaustion { .. }
-            | Self::ContractorShadowLaptop => EventCategory::OperationalFault,
+            | Self::ContractorShadowLaptop
+            | Self::OpcUaExpiringCert
+            | Self::PlcLivenessSilence { .. } => EventCategory::OperationalFault,
             _ => EventCategory::CyberAttack,
         }
     }
@@ -88,12 +115,20 @@ impl IncidentKind {
         match self {
             Self::ApprovedMaintenanceWrite { .. }
             | Self::TransientPlcBusyException
-            | Self::PlcLatencySpike { .. } => None,
+            | Self::PlcLatencySpike { .. }
+            | Self::ProfinetDcpBenignBoot
+            | Self::ModbusRtuNormalPoll
+            | Self::Dnp3NormalReadPoll
+            | Self::BacnetNormalControlAndRelinquish => None,
             Self::AccidentalItScan { .. } | Self::ContractorShadowLaptop => Some("R-MOD-006"),
             Self::SpanPacketLossGap => Some("R-MOD-008"),
             Self::HmiRetryStorm { .. } => Some("R-MOD-007"),
             Self::PlcConnectionExhaustion { .. } => Some("R-MOD-011"),
+            Self::OpcUaExpiringCert => Some("R-HLTH-002"),
+            Self::PlcLivenessSilence { .. } => Some("R-HLTH-001"),
             Self::BacnetWhoIsDiscovery => Some("R-BAC-001"),
+            Self::BacnetBbmdHijack => Some("R-BAC-002"),
+            Self::BacnetLifeSafetyOverride => Some("R-BAC-003"),
             Self::ModbusDiscoveryFc43 => Some("R-MOD-002"),
             Self::UnauthorizedModbusWrite { .. } => Some("R-MOD-001"),
             Self::WriteOutsideChangeWindow { .. } => Some("R-MOD-004"),
@@ -107,6 +142,9 @@ impl IncidentKind {
             Self::EnipWriteTagAndReset => Some("R-ENIP-001"),
             Self::BacnetTamperAndReinit => Some("R-BAC-001"),
             Self::MalformedModbusTraffic => Some("R-MOD-008"),
+            Self::ProfinetDcpResetAttack => Some("R-PN-001"),
+            Self::Dnp3DirectOperateAndRestart => Some("R-DNP3-001"),
+            Self::RemoteAccessVncBreach => Some("R-REM-001"),
         }
     }
 
@@ -115,7 +153,12 @@ impl IncidentKind {
             Self::ApprovedMaintenanceWrite { .. }
             | Self::TransientPlcBusyException
             | Self::PlcLatencySpike { .. }
-            | Self::SpanPacketLossGap => None,
+            | Self::SpanPacketLossGap
+            | Self::ProfinetDcpBenignBoot
+            | Self::ModbusRtuNormalPoll
+            | Self::Dnp3NormalReadPoll
+            | Self::BacnetNormalControlAndRelinquish
+            | Self::OpcUaExpiringCert => None,
             Self::AccidentalItScan { .. }
             | Self::ModbusDiscoveryFc43
             | Self::BacnetWhoIsDiscovery
@@ -123,18 +166,24 @@ impl IncidentKind {
             | Self::PipedreamMultiProtoSweep => Some("T0846"),
             Self::UnauthorizedModbusWrite { .. }
             | Self::G3GatewayCompromiseWrite { .. }
-            | Self::MalformedModbusTraffic => Some("T0855"),
-            Self::WriteOutsideChangeWindow { .. } | Self::FrostyGoopRegisterTamper { .. } => {
-                Some("T0836")
-            }
+            | Self::MalformedModbusTraffic
+            | Self::Dnp3DirectOperateAndRestart => Some("T0855"),
+            Self::WriteOutsideChangeWindow { .. }
+            | Self::FrostyGoopRegisterTamper { .. }
+            | Self::BacnetLifeSafetyOverride => Some("T0836"),
             Self::ModbusRemoteRestartFc08
             | Self::EnipWriteTagAndReset
-            | Self::BacnetTamperAndReinit => Some("T0816"),
+            | Self::BacnetTamperAndReinit
+            | Self::ProfinetDcpResetAttack => Some("T0816"),
             Self::ModbusFloodDos { .. }
             | Self::HmiRetryStorm { .. }
             | Self::PlcConnectionExhaustion { .. } => Some("T0814"),
-            Self::OpcUaInsecureNoneWrite | Self::OpcUaDeprecatedAndCertSwap => Some("T0830"),
+            Self::OpcUaInsecureNoneWrite
+            | Self::OpcUaDeprecatedAndCertSwap
+            | Self::BacnetBbmdHijack => Some("T0830"),
             Self::S7ProgramDownloadAndStop => Some("T0843"),
+            Self::RemoteAccessVncBreach => Some("T0886"),
+            Self::PlcLivenessSilence { .. } => Some("T0813"),
         }
     }
 }

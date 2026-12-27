@@ -9,10 +9,19 @@ use std::io::{self, BufWriter, Write};
 use std::net::Ipv4Addr;
 use std::path::Path;
 
-use ot_proto_opcua::{encode_ack, encode_clo, encode_hel, encode_msg_cleartext, encode_opn};
-use ot_proto_ot_extra::bacnet::encode_bacnet_confirmed;
+use ot_proto_opcua::{
+    build_minimal_x509_der, encode_ack, encode_clo, encode_hel, encode_msg_cleartext, encode_opn,
+};
+use ot_proto_ot_extra::bacnet::{
+    encode_bacnet_confirmed, encode_bacnet_register_foreign_device, encode_bacnet_write_bdt,
+    encode_bacnet_write_property,
+};
 use ot_proto_ot_extra::enip::encode_enip_send_rr_cip;
 use ot_proto_ot_extra::s7comm::encode_s7_job;
+use ot_proto_ot_extra::{
+    PROFINET_DCP_HELLO_MAC, PROFINET_DCP_IDENTIFY_MAC, PROFINET_ETHERTYPE, encode_dnp3_request,
+    encode_dnp3_response, encode_modbus_rtu, encode_profinet_dcp,
+};
 
 use crate::physics::{PlantState, XorShift64};
 use crate::scenarios::{IncidentKind, PlantTimeline, TruthRecord};
@@ -343,6 +352,7 @@ pub fn synthesize_plant_pcap(
     let mut tx_id = 1u16;
     let mut ephemeral_port = 42_000u16;
     let mut latency_spike_until: Option<i64> = None;
+    let mut plc1_silent_until: Option<i64> = None;
 
     // Persistent normal G3 -> PLC-1 Modbus polling flow
     let mut g3_flow = TcpSimFlow::open(
@@ -421,6 +431,11 @@ pub fn synthesize_plant_pcap(
             state.plc1_latency_ms = 2;
             latency_spike_until = None;
         }
+        if let Some(until) = plc1_silent_until
+            && ts >= until
+        {
+            plc1_silent_until = None;
+        }
 
         // 1. Normal background G3 Modbus polling (FC 0x03 Read Holding Registers 0..10)
         tx_id = tx_id.wrapping_add(1).max(1);
@@ -441,8 +456,10 @@ pub fn synthesize_plant_pcap(
         } else {
             g3_flow.c2s(&mut pcap, ts, 10_000, &req)?;
         }
-        let resp_delay_us = state.plc1_latency_ms.saturating_mul(1_000).min(900_000);
-        g3_flow.s2c(&mut pcap, ts, 10_000 + resp_delay_us, &resp)?;
+        if plc1_silent_until.is_none() {
+            let resp_delay_us = state.plc1_latency_ms.saturating_mul(1_000).min(900_000);
+            g3_flow.s2c(&mut pcap, ts, 10_000 + resp_delay_us, &resp)?;
+        }
         normal_polls += 1;
 
         // Every 60 polls (~15 min), Engineering WS performs a legitimate FC 0x03 read
@@ -971,6 +988,283 @@ pub fn synthesize_plant_pcap(
                     pd_s7.close(&mut pcap, inc_ts, 310_000)?;
                     ephemeral_port = ephemeral_port.wrapping_add(3);
                 }
+                IncidentKind::ProfinetDcpBenignBoot => {
+                    // Benign PROFINET DCP Hello (0xFEFC) + Control/Response (0x05/0x04) over 802.1Q VLAN (VID=0, PCP=6)
+                    let hello =
+                        encode_profinet_dcp(0xFEFC, 0x06, 0x00, 101, &[(0x02, 0x02, b"weld001")]);
+                    let f1 = eth_vlan_l2(
+                        MAC_PLC2_S7,
+                        PROFINET_DCP_HELLO_MAC,
+                        0xC000,
+                        PROFINET_ETHERTYPE,
+                        &hello,
+                    );
+                    let ack = encode_profinet_dcp(
+                        0xFEFD,
+                        0x04,
+                        0x01,
+                        102,
+                        &[(0x05, 0x04, &[0x02, 0x02, 0x00])],
+                    );
+                    let f2 = eth_vlan_l2(MAC_PLC2_S7, MAC_ENG_WS, 0xC000, PROFINET_ETHERTYPE, &ack);
+                    pcap.write_packet(inc_ts, 100_000, &f1)?;
+                    pcap.write_packet(inc_ts, 105_000, &f2)?;
+                }
+                IncidentKind::ProfinetDcpResetAttack => {
+                    // Rogue L2 Identify All + Set NameOfStation + ResetToFactory (0x05/0x06) over 802.1Q
+                    let ident = encode_profinet_dcp(0xFEFE, 0x05, 0x00, 201, &[(0xFF, 0xFF, &[])]);
+                    let f1 = eth_vlan_l2(
+                        MAC_OFFICE,
+                        PROFINET_DCP_IDENTIFY_MAC,
+                        0xC000,
+                        PROFINET_ETHERTYPE,
+                        &ident,
+                    );
+                    let reset = encode_profinet_dcp(
+                        0xFEFD,
+                        0x04,
+                        0x00,
+                        202,
+                        &[(0x02, 0x02, b"rogue01"), (0x05, 0x06, &[0x00, 0x04])],
+                    );
+                    let f2 =
+                        eth_vlan_l2(MAC_OFFICE, MAC_PLC2_S7, 0xC000, PROFINET_ETHERTYPE, &reset);
+                    pcap.write_packet(inc_ts, 100_000, &f1)?;
+                    pcap.write_packet(inc_ts, 110_000, &f2)?;
+                    state.plc2_running = false;
+                    state.refresh_alarms();
+                }
+                IncidentKind::OpcUaExpiringCert => {
+                    // Approved Engineering WS opens Basic256Sha256 with X.509 DER cert expiring in 10 days (2023-11-24)
+                    let exp_der =
+                        build_minimal_x509_der("221124000000Z", "231124000000Z", "eng-ws-01");
+                    let mut opc_exp = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_ENG_WS,
+                        MAC_OPCUA_SRV,
+                        IP_ENG_WS,
+                        ephemeral_port,
+                        IP_OPCUA,
+                        4840,
+                        160_000,
+                    )?;
+                    let opn = encode_opn(
+                        99,
+                        "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+                        Some(&exp_der),
+                        None,
+                    );
+                    opc_exp.c2s(&mut pcap, inc_ts, 105_000, &opn)?;
+                    opc_exp.close(&mut pcap, inc_ts, 110_000)?;
+                }
+                IncidentKind::ModbusRtuNormalPoll => {
+                    // Normal Modbus RTU-over-TCP polling through Moxa NPort serial gateway on TCP/4001 (address 0x0000 collision guard!)
+                    let mut rtu_f = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_G3_GW,
+                        MAC_PLC1_MODBUS,
+                        IP_G3_GW,
+                        ephemeral_port,
+                        IP_PLC1,
+                        4001,
+                        165_000,
+                    )?;
+                    let req = encode_modbus_rtu(1, &[0x03, 0x00, 0x00, 0x00, 0x04]);
+                    let resp = encode_modbus_rtu(
+                        1,
+                        &[0x03, 0x08, 0x00, 0x64, 0x00, 0x65, 0x00, 0x66, 0x00, 0x67],
+                    );
+                    rtu_f.c2s(&mut pcap, inc_ts, 105_000, &req)?;
+                    rtu_f.s2c(&mut pcap, inc_ts, 109_000, &resp)?;
+                    rtu_f.close(&mut pcap, inc_ts, 115_000)?;
+                }
+                IncidentKind::Dnp3NormalReadPoll => {
+                    // Benign SCADA master DNP3 READ (0x01) + outstation RESPONSE (0x81) on TCP/20000
+                    let mut dnp_f = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_G3_GW,
+                        MAC_PLC1_MODBUS,
+                        IP_G3_GW,
+                        ephemeral_port,
+                        IP_PLC1,
+                        20000,
+                        170_000,
+                    )?;
+                    let rd = encode_dnp3_request(1, 10, 0x01, &[0x3C, 0x01, 0x06]);
+                    let resp = encode_dnp3_response(10, 1, &[]);
+                    dnp_f.c2s(&mut pcap, inc_ts, 105_000, &rd)?;
+                    dnp_f.s2c(&mut pcap, inc_ts, 109_000, &resp)?;
+                    dnp_f.close(&mut pcap, inc_ts, 115_000)?;
+                }
+                IncidentKind::Dnp3DirectOperateAndRestart => {
+                    // Destructive DNP3 sequence: DISABLE_UNSOLICITED (0x15) + DIRECT_OPERATE (0x05) + COLD_RESTART (0x0D)
+                    let mut dnp_a = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_OFFICE,
+                        MAC_PLC1_MODBUS,
+                        IP_OFFICE,
+                        ephemeral_port,
+                        IP_PLC1,
+                        20000,
+                        175_000,
+                    )?;
+                    dnp_a.c2s(
+                        &mut pcap,
+                        inc_ts,
+                        105_000,
+                        &encode_dnp3_request(1, 10, 0x15, &[0x3C, 0x02, 0x06]),
+                    )?;
+                    dnp_a.close(&mut pcap, inc_ts, 108_000)?;
+
+                    let mut dnp_b = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        200_000,
+                        MAC_OFFICE,
+                        MAC_PLC1_MODBUS,
+                        IP_OFFICE,
+                        ephemeral_port.wrapping_add(1),
+                        IP_PLC1,
+                        20000,
+                        177_000,
+                    )?;
+                    dnp_b.c2s(
+                        &mut pcap,
+                        inc_ts,
+                        205_000,
+                        &encode_dnp3_request(1, 10, 0x05, &[0x0C, 0x01, 0x28, 0x01, 0x00]),
+                    )?;
+                    dnp_b.close(&mut pcap, inc_ts, 208_000)?;
+
+                    let mut dnp_c = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        300_000,
+                        MAC_OFFICE,
+                        MAC_PLC1_MODBUS,
+                        IP_OFFICE,
+                        ephemeral_port.wrapping_add(2),
+                        IP_PLC1,
+                        20000,
+                        179_000,
+                    )?;
+                    dnp_c.c2s(
+                        &mut pcap,
+                        inc_ts,
+                        305_000,
+                        &encode_dnp3_request(1, 10, 0x0D, &[]),
+                    )?;
+                    dnp_c.close(&mut pcap, inc_ts, 308_000)?;
+                    ephemeral_port = ephemeral_port.wrapping_add(3);
+                }
+                IncidentKind::RemoteAccessVncBreach => {
+                    // Unauthorized VNC RFB handshake crossing Enterprise IT -> OT Engineering/HMI (Oldsmar / CISA AA25-343A)
+                    let mut vnc = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_OFFICE,
+                        MAC_ENG_WS,
+                        IP_OFFICE,
+                        ephemeral_port,
+                        IP_ENG_WS,
+                        5900,
+                        185_000,
+                    )?;
+                    vnc.c2s(&mut pcap, inc_ts, 105_000, b"RFB 003.008\n")?;
+                    vnc.close(&mut pcap, inc_ts, 110_000)?;
+                }
+                IncidentKind::PlcLivenessSilence { duration_secs } => {
+                    // PLC-1 goes silent (e.g. watchdog freeze after scan) for `duration_secs`
+                    plc1_silent_until = Some(inc_ts + *duration_secs);
+                }
+                IncidentKind::BacnetNormalControlAndRelinquish => {
+                    // Approved BMS (IP_ENG_WS) sends ReadProperty, WriteProperty Priority 14, Priority 1 NULL Relinquish, and decoy 0x49 0x01 at Priority 16 (0 alerts!)
+                    let rd = encode_bacnet_confirmed(1, 12, &[0x0C, 0x00, 0x00, 0x00, 0x01]);
+                    let wp14 = encode_bacnet_write_property(
+                        2,
+                        0x0040_0001,
+                        85,
+                        &[0x44, 0x40, 0xE0, 0x00, 0x00],
+                        Some(14),
+                    );
+                    let relinq = encode_bacnet_write_property(3, 0x0040_0001, 85, &[0x00], Some(1));
+                    let decoy = encode_bacnet_write_property(
+                        4,
+                        0x0040_0001,
+                        85,
+                        &[0x44, 0x49, 0x01, 0x00, 0x00],
+                        Some(16),
+                    );
+                    for (idx, payload) in [rd, wp14, relinq, decoy].iter().enumerate() {
+                        let pkt = eth_ipv4_udp(
+                            MAC_ENG_WS,
+                            MAC_BMS_BACNET,
+                            IP_ENG_WS,
+                            47808,
+                            IP_BMS,
+                            47808,
+                            payload,
+                        );
+                        pcap.write_packet(inc_ts, 100_000 + (idx as u32) * 5_000, &pkt)?;
+                    }
+                }
+                IncidentKind::BacnetBbmdHijack => {
+                    // Unauthorized Write-BDT (0x01) + Register-Foreign-Device (0x05)
+                    let bdt =
+                        encode_bacnet_write_bdt(&[([10, 10, 99, 50], 47808, [255, 255, 255, 255])]);
+                    let rfd = encode_bacnet_register_foreign_device(60);
+                    let p1 = eth_ipv4_udp(
+                        MAC_OFFICE,
+                        MAC_BMS_BACNET,
+                        IP_OFFICE,
+                        47808,
+                        IP_BMS,
+                        47808,
+                        &bdt,
+                    );
+                    let p2 = eth_ipv4_udp(
+                        MAC_OFFICE,
+                        MAC_BMS_BACNET,
+                        IP_OFFICE,
+                        47808,
+                        IP_BMS,
+                        47808,
+                        &rfd,
+                    );
+                    pcap.write_packet(inc_ts, 100_000, &p1)?;
+                    pcap.write_packet(inc_ts, 105_000, &p2)?;
+                }
+                IncidentKind::BacnetLifeSafetyOverride => {
+                    // WriteProperty latching Life Safety Priority 1 (0.0% chilled-water valve) blocking Priority 8 operator recovery!
+                    let p1 = encode_bacnet_write_property(
+                        50,
+                        0x0040_0001,
+                        85,
+                        &[0x44, 0x00, 0x00, 0x00, 0x00],
+                        Some(1),
+                    );
+                    let pkt = eth_ipv4_udp(
+                        MAC_ENG_WS,
+                        MAC_BMS_BACNET,
+                        IP_ENG_WS,
+                        47808,
+                        IP_BMS,
+                        47808,
+                        &p1,
+                    );
+                    pcap.write_packet(inc_ts, 100_000, &pkt)?;
+                    state.chiller_setpoint_c = 22.0;
+                    state.step(20, &mut rng);
+                }
             }
 
             truth_records.push(TruthRecord {
@@ -1116,6 +1410,24 @@ fn eth_ipv4_udp(
     pkt.extend_from_slice(&dst_port.to_be_bytes());
     pkt.extend_from_slice(&udp_len.to_be_bytes());
     pkt.extend_from_slice(&0u16.to_be_bytes());
+    pkt.extend_from_slice(payload);
+    pkt
+}
+
+/// Build an 802.1Q VLAN-tagged Layer-2 Ethernet frame (e.g., PROFINET DCP EtherType `0x8892`).
+fn eth_vlan_l2(
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    tci: u16,
+    ethertype: u16,
+    payload: &[u8],
+) -> Vec<u8> {
+    let mut pkt = Vec::with_capacity(18 + payload.len());
+    pkt.extend_from_slice(&dst_mac);
+    pkt.extend_from_slice(&src_mac);
+    pkt.extend_from_slice(&0x8100u16.to_be_bytes());
+    pkt.extend_from_slice(&tci.to_be_bytes());
+    pkt.extend_from_slice(&ethertype.to_be_bytes());
     pkt.extend_from_slice(payload);
     pkt
 }

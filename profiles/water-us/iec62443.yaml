@@ -1,0 +1,36 @@
+version: "1.0.0"
+site: "Municipal Water Treatment & Pumping — US WWS"
+
+zones:
+  - id: municipal-it
+    name: "Municipal Corporate IT / External VPN"
+    purdue_level: 4
+    sl_target: Sl1
+    subnets:
+      - "10.10.99.0/24"
+
+  - id: scada-dmz
+    name: "SCADA Historian DMZ"
+    purdue_level: 3
+    sl_target: Sl2
+    subnets:
+      - "10.10.2.0/24"
+
+  - id: water-treatment-ot
+    name: "Treatment Plant & Remote Pump RTUs (Modbus/RTU-TCP/DNP3)"
+    purdue_level: 1
+    sl_target: Sl3
+    subnets:
+      - "10.10.1.0/24"
+
+conduits:
+  - id: C-SCADA-READ-ONLY
+    from_zone: scada-dmz
+    to_zone: water-treatment-ot
+    sl_target: Sl3
+    allowed_protocols:
+      - modbus_tcp
+      - modbus_rtu_tcp
+      - dnp3
+    require_encryption: false
+    allow_writes: false

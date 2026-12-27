@@ -151,6 +151,7 @@ fn full_24h_emulated_plant_digital_twin_eval_gate() {
         calendar: cal,
         iec62443_model: Some(iec),
         opcua_policy: Default::default(),
+        ..Default::default()
     });
 
     let mut alerts = Vec::new();
@@ -302,6 +303,7 @@ fn seventy_two_hour_soak_emulation_zero_false_positives_and_full_recall() {
         calendar: cal,
         iec62443_model: Some(iec),
         opcua_policy: Default::default(),
+        ..Default::default()
     });
 
     let mut alerts = Vec::new();

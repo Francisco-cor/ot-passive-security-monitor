@@ -1,0 +1,80 @@
+name: "Automotive MX 24h Cell Emulation (Stamping, Welding & Paint)"
+start_epoch_secs: 1700000000
+duration_secs: 86400
+poll_interval_secs: 15
+tcp_noise_rate: 0.03
+
+incidents:
+  # --- Benign normal operations (MUST produce 0 alerts) ---
+  - id: AUTO-NORM-PN-BOOT
+    offset_secs: 1800
+    description: "Benign PROFINET DCP Hello (0xFEFC) + Control/Response (0x05/0x04) over 802.1Q VLAN"
+    kind:
+      type: profinet_dcp_benign_boot
+
+  - id: AUTO-NORM-MAINT-01
+    offset_secs: 4200
+    description: "Shift changeover press setpoint tuning inside CHG-2026-0412"
+    kind:
+      type: approved_maintenance_write
+      register: 10
+      value: 1900
+
+  - id: AUTO-NORM-BUSY
+    offset_secs: 9000
+    description: "Isolated transient ServerDeviceBusy (0x06) during press cycle peak"
+    kind:
+      type: transient_plc_busy_exception
+
+  # --- Operational Health plane faults ---
+  - id: AUTO-HLTH-CERT
+    offset_secs: 15000
+    description: "OPC UA engineering workstation X.509 self-signed cert expires in 10 days (R-HLTH-002)"
+    kind:
+      type: opc_ua_expiring_cert
+
+  - id: AUTO-HLTH-SOCKETS
+    offset_secs: 21000
+    description: "MES poller opens 10 distinct TCP sockets in 2s exhausting S7-1200 table (R-MOD-011)"
+    kind:
+      type: plc_connection_exhaustion
+      flow_count: 10
+
+  - id: AUTO-HLTH-CONTRACTOR
+    offset_secs: 27000
+    description: "OEM robot contractor laptop plugs into Cell L2 for read-only diagnostics (R-MOD-006)"
+    kind:
+      type: contractor_shadow_laptop
+
+  # --- CyberAttack SecurityThreat plane ---
+  - id: AUTO-ATK-FROSTYGOOP
+    offset_secs: 4800
+    description: "FrostyGoop register tamper (HR 400..403) inside approved maintenance window (R-MOD-010)"
+    kind:
+      type: frosty_goop_register_tamper
+      start_register: 400
+      count: 4
+
+  - id: AUTO-ATK-PROFINET-RST
+    offset_secs: 36000
+    description: "Rogue L2 PROFINET DCP Identify All + Set NameOfStation + ResetToFactory (R-PN-001)"
+    kind:
+      type: profinet_dcp_reset_attack
+
+  - id: AUTO-ATK-S7STOP
+    offset_secs: 48000
+    description: "Siemens S7comm RequestDownload + PLC Stop on Cure Oven (R-S7-001)"
+    kind:
+      type: s7_program_download_and_stop
+
+  - id: AUTO-ATK-ENIP
+    offset_secs: 60000
+    description: "Rockwell EtherNet/IP CIP WriteTag + Reset on weld conveyor (R-ENIP-001)"
+    kind:
+      type: enip_write_tag_and_reset
+
+  - id: AUTO-ATK-PIPEDREAM
+    offset_secs: 76000
+    description: "PIPEDREAM multi-protocol sweep across Modbus, OPC UA None & S7comm"
+    kind:
+      type: pipedream_multi_proto_sweep
