@@ -1,5 +1,29 @@
+# Rust / Cargo build outputs
 /target
+**/target/
 **/*.rs.bk
 *.pdb
+
+# Fuzzing temporary artifacts (keep curated seed corpus & regression tests)
+fuzz/artifacts/
+fuzz/coverage/
+
+# Benchmarks & profiling outputs
+flamegraph.svg
+perf.data*
+
+# OS & editor files
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Temporary captures & secrets (never commit real plant pcaps or signing keys!)
 *.pcap.tmp
+*.pcapng.tmp
+*.key
+*.pem
+.env
+.env.*
