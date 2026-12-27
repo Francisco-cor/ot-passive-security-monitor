@@ -1,29 +1,32 @@
 {
-  "version": "2.2.0",
+  "version": "2.4.0",
   "compiler": "rustc 1.96.0 (release)",
   "evaluations": {
     "plant_24h_full_kill_chain": {
       "timeline": "config/plant_timeline_24h.yaml",
+      "baseline": "config/baseline_cell_a.yaml",
       "seed": 42,
       "simulated_hours": 24,
-      "packets": 11997,
-      "pcap_size_mib": 1.03,
+      "packets": 12076,
+      "pcap_size_mib": 1.04,
       "normal_polls": 5760,
-      "tcp_noise_events": 169,
-      "events_decoded": 11785,
-      "observed_assets": 9,
-      "total_scheduled_incidents": 20,
+      "tcp_noise_events": 168,
+      "events_decoded": 11812,
+      "observed_assets": 11,
+      "total_scheduled_incidents": 24,
       "normal_and_maintenance_edge_cases": 3,
-      "detectable_faults_and_attacks": 16,
-      "true_positives": 16,
+      "detectable_faults_and_attacks": 20,
+      "true_positives": 20,
       "false_positives": 0,
       "precision": 1.0,
       "recall": 1.0,
       "mttd_secs_max": 1.0,
-      "dedup_suppressed_alerts": 18,
-      "conduit_violations": 28,
+      "alerts_emitted_with_dedup": 44,
+      "dedup_suppressed_alerts": 30,
+      "conduit_violations": 34,
       "avg_modbus_latency_ms": 3.14,
       "physical_alarms_observed": [
+        "OvenOverTemp",
         "PressOverPressure",
         "Plc1Stopped",
         "Plc2Stopped",
@@ -31,7 +34,7 @@
         "BmsCommsDisabled",
         "ChillerOutOfSpec"
       ],
-      "wall_clock_ms": 174.5
+      "wall_clock_ms": 20.0
     },
     "plant_72h_soak": {
       "timeline": "config/plant_timeline_72h_soak.yaml",

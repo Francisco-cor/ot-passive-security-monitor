@@ -285,6 +285,8 @@ impl PlantState {
             0 | 10 => self.press_setpoint_bar = f64::from(value) / 10.0,
             5 => self.plc1_running = value != 0,
             6 => self.safety_interlock_ok = value != 0,
+            // Out-of-baseline thermal/heating controller registers (FrostyGoop-style register tamper)
+            400..=405 => self.oven_setpoint_c = f64::from(value) / 10.0,
             _ => {}
         }
         self.refresh_alarms();

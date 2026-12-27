@@ -15,6 +15,15 @@ incidents:
       register: 10
       value: 1900
 
+  # --- Real-world FrostyGoop / Oldsmar scenario: compromised trusted WS writes out-of-baseline registers even INSIDE change window ---
+  - id: INC-ATK-FROSTYGOOP
+    offset_secs: 4800
+    description: "FrostyGoop/Oldsmar-style register tamper: trusted WS writes holding registers 400..403 outside learned baseline"
+    kind:
+      type: frosty_goop_register_tamper
+      start_register: 400
+      count: 4
+
   - id: INC-MAINT-02
     offset_secs: 5400
     description: "Scheduled engineering press setpoint return inside CHG-2026-0412"
@@ -58,6 +67,19 @@ incidents:
     kind:
       type: hmi_retry_storm
       packet_count: 58
+
+  - id: INC-FAULT-CONNEXHAUST
+    offset_secs: 28000
+    description: "PLC TCP connection table exhaustion: misconfigured poller opens 10 distinct sockets in 2 s"
+    kind:
+      type: plc_connection_exhaustion
+      flow_count: 10
+
+  - id: INC-FAULT-CONTRACTOR
+    offset_secs: 28500
+    description: "Shadow OT asset: unapproved contractor laptop plugs into Cell A L2 for read-only Modbus polling"
+    kind:
+      type: contractor_shadow_laptop
 
   # --- MITRE ATT&CK for ICS Kill-Chain ---
   - id: INC-ATK-WHOIS
@@ -144,3 +166,9 @@ incidents:
     kind:
       type: modbus_flood_dos
       packet_count: 65
+
+  - id: INC-ATK-PIPEDREAM
+    offset_secs: 84000
+    description: "PIPEDREAM/INCONTROLLER-style multi-protocol sweep (Modbus FC 43 + OPC UA None + S7 Download)"
+    kind:
+      type: pipedream_multi_proto_sweep

@@ -118,6 +118,19 @@ fn full_24h_emulated_plant_digital_twin_eval_gate() {
         "unauthorized 290 bar write must trigger physical PressOverPressure alarm"
     );
 
+    // Check that OvenOverTemp fired right after INC-ATK-FROSTYGOOP (registers 400..403 -> 265 C)
+    let frosty_truth = synth
+        .truth_records
+        .iter()
+        .find(|t| t.id == "INC-ATK-FROSTYGOOP")
+        .unwrap();
+    assert!(
+        frosty_truth
+            .physical_alarms_after
+            .contains(&PhysicalAlarm::OvenOverTemp),
+        "FrostyGoop register tamper must trigger physical OvenOverTemp alarm"
+    );
+
     // Run ot-monitor full detection engine over the 24-hour capture
     let reg = AssetRegistry::from_yaml(include_str!("../../../config/registry_lab.yaml")).unwrap();
     let rules =
@@ -215,6 +228,34 @@ fn full_24h_emulated_plant_digital_twin_eval_gate() {
         "average Modbus latency should reflect the 350ms PLC stall fault (got {:.2} ms)",
         engine.correlator().avg_latency_ms()
     );
+
+    // 4. Verify shadow contractor laptop (10.10.1.99) is caught by passive inventory reconciliation
+    let inv_diff = engine.reconcile_inventory();
+    let contractor_ip = IpAddr::V4(Ipv4Addr::new(10, 10, 1, 99));
+    assert!(
+        inv_diff.unauthorized_assets.contains(&contractor_ip),
+        "shadow contractor laptop {contractor_ip} must be flagged in unauthorized_assets: {:?}",
+        inv_diff.unauthorized_assets
+    );
+
+    // 5. Verify PIPEDREAM multi-protocol sweep triggered correlated Modbus + OPC UA + S7 + IEC alerts
+    let pipedream_ts = synth
+        .truth_records
+        .iter()
+        .find(|t| t.id == "INC-ATK-PIPEDREAM")
+        .unwrap()
+        .ts_secs;
+    let pipedream_rules: BTreeSet<&str> = alerts
+        .iter()
+        .filter(|a| a.time_epoch_secs >= pipedream_ts && a.time_epoch_secs <= pipedream_ts + 5)
+        .map(|a| a.rule_id.as_str())
+        .collect();
+    for expected in ["R-MOD-006", "R-OPC-001", "R-S7-001", "R-IEC-001"] {
+        assert!(
+            pipedream_rules.contains(expected),
+            "PIPEDREAM sweep missing expected correlated rule {expected}; got {pipedream_rules:?}"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
 }

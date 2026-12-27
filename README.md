@@ -22,7 +22,7 @@ Todas las cifras provienen de ejecuciones reales y reproducibles en este reposit
 | **Rearmado TCP acotado (en orden / 50 % OOO)** | **50.73 M / 14.53 M segs/s** | [`docs/benchmarks.md`](docs/benchmarks.md) (`criterion`) |
 | **Pipeline completo en vivo (`--detect`, 72 h / 53,695 pkts)** | **667 kpps · 0 descartes · 6 B pico OOO** | [`evals/digital_twin_report.json`](evals/digital_twin_report.json) |
 | **Decodificación paralela por shard (`--workers 4`)** | **828 kpps · 0 descartes** | [`evals/digital_twin_report.json`](evals/digital_twin_report.json) |
-| **Evaluación 24 h Gemelo Digital (20 eventos, 5 protocolos OT)** | **Recall 1.00 · Precisión 1.00 · MTTD ≤ 1.0 s** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
+| **Evaluación 24 h Gemelo Digital (24 eventos reales, 5 protocolos OT)** | **Recall 1.00 (20/20) · Precisión 1.00 · MTTD ≤ 1.0 s** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
 | **Falsos positivos en 24 h y 72 h (turnos + mantenimiento + ruido TCP 5 %)** | **0 falsos positivos / día** | [`crates/plant-sim/tests/plant_24h_eval.rs`](crates/plant-sim/tests/plant_24h_eval.rs) |
 | **Cobertura Modbus V1.1b3 + Oráculo `sawp-modbus 0.14`** | **100 % (19/19 FCs públicos) · 0 discrepancias** | [`docs/differential_triage.md`](docs/differential_triage.md) |
 | **Stress 1,000,000 paquetes (256 flujos, 10 % ruido TCP + `PilotEngine`)** | **1,737 kpps (1.65 M ev/s) · pico OOO 3 KiB** | [`evals/stress_report.json`](evals/stress_report.json) |
@@ -73,14 +73,14 @@ flowchart LR
 
 | Protocolo | Puerto / Transporte | Qué decodifica (zero-copy, `#![forbid(unsafe_code)]`) | Detecciones y Técnicas ATT&CK |
 |---|---|---|---|
-| **Modbus/TCP** | TCP `502` (+ DPI) | 100 % de los 19 FCs públicos V1.1b3, excepciones, `MBAP` estricto, correlación Request↔Response (latencia + spoofing) | `T0855`, `T0836`, `T0846`, `T0888`, `T0816`, `T0814`, `T0856` + `R-G3-001` (escritura desde gateway de solo lectura) |
+| **Modbus/TCP** | TCP `502` (+ DPI) | 100 % de los 19 FCs públicos V1.1b3, excepciones, `MBAP` estricto, correlación Request↔Response (latencia + spoofing), rango de registros base (`R-MOD-010`) y agotamiento de sockets TCP (`R-MOD-011`) | `T0855`, `T0836`, `T0846`, `T0888`, `T0816`, `T0814`, `T0856` + `R-G3-001` (escritura desde gateway de solo lectura) |
 | **OPC UA** | TCP `4840` (+ DPI) | Transporte binario UACP (`HEL`, `ACK`, `ERR`, `RHE`, `OPN`, `MSG`, `CLO`), política criptográfica, huella SHA-256 de certificado y servicios en claro (`Read`/`Write`/`Call`) | `T0830` (`SecurityMode None`, `Basic128Rsa15`, `Basic256`, cambio de certificado), `T0846`, `T0855`, `T0836` |
 | **Siemens S7comm** | TCP `102` (+ DPI) | TPKT + COTP + S7 (`ReadVar`, `WriteVar`, `RequestDownload`, `DownloadBlock`, `PlcControl`, `PlcStop`) | `T0843` (Program Download), `T0816` (PLC Stop), `T0858`, `T0836` |
 | **Rockwell EtherNet/IP (CIP)** | TCP `44818` (+ DPI) | Encapsulation + CPF + servicios CIP (`ReadTag`, `WriteTag`, `ReadModifyWriteTag`, `Reset`, `Start`, `Stop`) | `T0836` (WriteTag), `T0816` (Reset/Stop) |
 | **BACnet/IP (HVAC/BMS)** | UDP `47808` | BVLC + NPDU + APDU (`ReadProperty`, `WriteProperty`, `ReinitializeDevice`, `DeviceCommunicationControl`, `Who-Is`) | `T0816` (ReinitializeDevice), `T0813` (DeviceCommsControl), `T0836`, `T0846` |
 | **IEC 62443-3-2** | Inter-zona | Zonas, subnets CIDR, conduits permitidos, obligatoriedad de cifrado y prohibición de escrituras | `T0886` (`R-IEC-001`: conduit no definido, protocolo prohibido, tráfico sin cifrar, escritura en conduit read-only) |
 
-> Sobre el compromiso entre **visibilidad y cifrado en OPC UA**, consulta el informe técnico completo en [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
+> Sobre incidentes industriales reales (FrostyGoop, PIPEDREAM, Oldsmar, Unitronics, Stuxnet, TRITON) y fallas operativas documentadas (NIST SP 800-82, CISA `ICSA-19-106-03`, límites de sockets PLC, contratistas *shadow OT*, OPC UA y SPAN vs. TAP), consulta el catálogo completo en [`docs/real_world_ot_events_catalog.md`](docs/real_world_ot_events_catalog.md). Sobre el compromiso entre **visibilidad y cifrado en OPC UA**, consulta [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
 
 ---
 
@@ -92,7 +92,7 @@ La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hid
 
 | Corrida | Paquetes | Ruido TCP rearmado | Eventos OT | Falsos Positivos | Recall | Precisión | MTTD | Tiempo total (`--release`) | Throughput |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Planta 24 h (20 eventos: 3 normales/mant., 4 fallas, 13 ataques)** | `11,997` | `169` eventos (3 %) | `11,785` | **0** | **1.00** (16/16) | **1.00** | **≤ 1.0 s** | `174.5 ms` | `69 kpps` |
+| **Planta 24 h (24 eventos: 3 normales/mant., 6 fallas, 15 ataques)** | `12,076` | `168` eventos (3 %) | `11,812` | **0** | **1.00** (20/20) | **1.00** | **≤ 1.0 s** | `20.0 ms` | **604 kpps** |
 | **Soak 72 h (`--detect` completo, 5 % ruido TCP)** | `53,695` | `1,292` eventos (`5,448 B` retrans.) | `52,374` | **0** | **1.00** (5/5) | **1.00** | **≤ 1.0 s** | `80.5 ms` | **667 kpps** |
 | **Soak 72 h (`--workers 1` decodificación raw)** | `53,673` | `1,292` eventos (`6 B` pico OOO) | `52,365` | — | — | — | — | `70.2 ms` | **765 kpps** |
 | **Soak 72 h (`--workers 4` paralelo por shard de flujo)** | `53,673` | `1,292` eventos (`6 B` pico OOO) | `52,365` | — | — | — | — | `64.8 ms` | **828 kpps** |
@@ -107,7 +107,11 @@ La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hid
 | Falla operativa | Escaneo IT accidental sobre VLAN OT | `R-MOD-006` + `R-MOD-005` + `R-IEC-001` | `T0846` | **TP** | Tráfico anómalo |
 | Falla operativa | Pérdida de paquete en switch SPAN | `R-MOD-008` (`tcp_stream_gap`) | — | **TP** | Hueco reportado |
 | Falla operativa | Tormenta de reintentos HMI (58 lecturas / 2 s) | `R-MOD-007` | `T0814` | **TP** | Sobrecarga PLC-1 |
+| Falla operativa | Agotamiento de tabla TCP en PLC (10 flujos distintos / 2 s) | **`R-MOD-011`** | `T0814` | **TP** | Saturación de sockets (límite 4–16) |
+| Falla operativa | Laptop de contratista *Shadow OT* en L2 (`10.10.1.99`, solo lectura) | `R-MOD-006` + Inventario | `T0846` | **TP** | Activo no autorizado reconciliado |
+| Ataque (FrostyGoop) | Estación confiable escribe registros `400..403` fuera de línea base **dentro** de `CHG-2026-0412` | **`R-MOD-010`** | `T0836` / `T0855` | **TP** | **`OvenOverTemp`** (`265 °C`) |
 | Ataque (Recon) | Modbus FC 43 MEI + BACnet `Who-Is` | `R-MOD-002`, `R-BAC-001` | `T0846` / `T0888` | **TP** | — |
+| Ataque (PIPEDREAM) | Barrido multiprotocolo (`10.10.99.77`: Modbus FC 43 + OPC UA `None` + S7 Download) | `R-MOD-006` + `R-OPC-001/004/005` + `R-S7-001` + `R-IEC-001` | `T0846` / `T0830` / `T0843` | **TP** | Kill-chain correlacionada |
 | Ataque (Tamper) | Escritura no autorizada de prensa (`290 bar`) desde IT | `R-MOD-001` + `R-IEC-001` | `T0855` / `T0836` | **TP** | **`PressOverPressure`** |
 | Ataque (Política) | Escritura de ingeniería fuera de ventana | `R-MOD-004` | `T0836` | **TP** | Cambio no aprobado |
 | Ataque (G3) | Escritura originada en Gateway G3 de solo lectura | `R-G3-001` | `T0855` | **TP (Critical)** | Violación de diseño G3 |
@@ -200,6 +204,7 @@ cargo run --release -p ot-monitor -- \
   --pcap /tmp/plant_24h.pcap \
   --detect \
   --registry config/registry_lab.yaml \
+  --baseline config/baseline_cell_a.yaml \
   --rules config/rules/modbus_default.yaml \
   --change-windows config/change_windows.yaml \
   --iec62443 config/iec62443_plant.yaml \
@@ -246,7 +251,7 @@ cargo run --release -p ot-plant-sim --bin ot_stress -- all-local
 
 - **Decisiones de arquitectura:** [ADR-401](docs/adr/ADR-401-zero-copy-modbus-parser.md) (parser propio vs. `sawp`/Zeek) · [ADR-402](docs/adr/ADR-402-forbid-unsafe-parsing.md) (`#![forbid(unsafe_code)]`) · [ADR-403](docs/adr/ADR-403-bounded-tcp-reassembly.md) (rearmado TCP acotado) · [ADR-404](docs/adr/ADR-404-errors-as-security-events.md) (errores como eventos de seguridad).
 - **Verificación y rendimiento:** [`docs/benchmarks.md`](docs/benchmarks.md) · [`docs/differential_triage.md`](docs/differential_triage.md) · [`evals/REPORT.md`](evals/REPORT.md) · [`evals/digital_twin_report.json`](evals/digital_twin_report.json).
-- **Operación e informes:** [`docs/runbooks/README.md`](docs/runbooks/README.md) · [`docs/runbooks/alert_runbooks.md`](docs/runbooks/alert_runbooks.md) · [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
+- **Operación, amenazas reales e informes:** [`docs/real_world_ot_events_catalog.md`](docs/real_world_ot_events_catalog.md) · [`docs/runbooks/README.md`](docs/runbooks/README.md) · [`docs/runbooks/alert_runbooks.md`](docs/runbooks/alert_runbooks.md) · [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
 
 ---
 
@@ -265,3 +270,4 @@ cargo run --release -p ot-plant-sim --bin ot_stress -- all-local
 | `v2.1.0-plant-twin` | Gemelo digital de planta industrial (`ot-plant-sim`): física de 4 procesos, síntesis 24 h, servidores OT vivos, inyector HTTP en dashboard y Docker Lab. |
 | `v2.2.0-verified-benchmarks` | Escenarios ampliados (excepción `ServerDeviceBusy`, tormenta HMI, BACnet `Who-Is`, soak continuo 72 h / 53.7k paquetes a 667–828 kpps) y reporte completo de resultados en `README.md`. |
 | `v2.3.0-stress-verified` | Binario `ot_stress` (soak 1M pkts a 1.74 Mpps, ataque OOM acotado al byte, fuzz-storm 4M llamadas, estrés vivo 32 clientes TCP/UDP/HTTP a 10.6k req/s) y script de prueba distribuida 2 nodos por SSH ([`scripts/stress_two_node.sh`](scripts/stress_two_node.sh)). |
+| `v2.4.0-real-world-scenarios` | Catálogo de incidentes reales OT/ICS y fallas operativas ([`docs/real_world_ot_events_catalog.md`](docs/real_world_ot_events_catalog.md)), reglas `R-MOD-010` (`address_out_of_baseline`) y `R-MOD-011` (`connection_exhaustion`), y escenarios emulados de FrostyGoop, PIPEDREAM, agotamiento de sockets PLC y laptop de contratista *Shadow OT* (24 eventos / 0 FP / Recall 1.00). |

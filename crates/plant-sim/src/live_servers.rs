@@ -82,8 +82,18 @@ impl LivePlant {
                 st.bms_comms_enabled = false;
                 st.step(10, &mut rng);
             }
+            IncidentKind::FrostyGoopRegisterTamper { start_register, .. } => {
+                st.apply_plc1_register_write(*start_register, 2650);
+                st.step(30, &mut rng);
+            }
+            IncidentKind::PipedreamMultiProtoSweep => {
+                st.opcua_security_none_active = true;
+                st.plc2_program_version += 1;
+            }
             IncidentKind::TransientPlcBusyException
             | IncidentKind::HmiRetryStorm { .. }
+            | IncidentKind::PlcConnectionExhaustion { .. }
+            | IncidentKind::ContractorShadowLaptop
             | IncidentKind::BacnetWhoIsDiscovery
             | IncidentKind::AccidentalItScan { .. }
             | IncidentKind::SpanPacketLossGap

@@ -32,6 +32,8 @@ const MAC_BMS_BACNET: [u8; 6] = [0x00, 0x00, 0x54, 0x10, 0x01, 0x23]; // Schneid
 const MAC_OPCUA_SRV: [u8; 6] = [0x00, 0x24, 0x59, 0x10, 0x01, 0x30]; // ABB
 const MAC_OFFICE: [u8; 6] = [0xAA, 0xBB, 0xCC, 0x99, 0x00, 0x50];
 const MAC_SCANNER: [u8; 6] = [0xAA, 0xBB, 0xCC, 0x99, 0x00, 0x60];
+const MAC_CONTRACTOR: [u8; 6] = [0x00, 0x50, 0x56, 0xAA, 0xBB, 0x99]; // Shadow contractor laptop in Cell A
+const MAC_PIPEDREAM: [u8; 6] = [0xDE, 0xAD, 0xBE, 0xEF, 0x10, 0x45]; // Modular ICS toolkit host
 
 const IP_G3_GW: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 5);
 const IP_ENG_WS: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 10);
@@ -40,8 +42,10 @@ const IP_PLC2: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 21);
 const IP_PLC3: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 22);
 const IP_BMS: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 23);
 const IP_OPCUA: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 30);
+const IP_CONTRACTOR: Ipv4Addr = Ipv4Addr::new(10, 10, 1, 99);
 const IP_OFFICE: Ipv4Addr = Ipv4Addr::new(10, 10, 99, 50);
 const IP_SCANNER: Ipv4Addr = Ipv4Addr::new(10, 10, 99, 60);
+const IP_PIPEDREAM: Ipv4Addr = Ipv4Addr::new(10, 10, 99, 77);
 
 /// Summary returned after synthesizing a full plant simulation `.pcap`.
 #[derive(Debug, Clone)]
@@ -812,6 +816,160 @@ pub fn synthesize_plant_pcap(
                     // Followed by FC 0x05 with invalid coil value 0x1234
                     bad.extend_from_slice(&mbap_frame(0x009A, 1, &[0x05, 0x00, 0x01, 0x12, 0x34]));
                     g3_flow.c2s(&mut pcap, inc_ts, 160_000, &bad)?;
+                }
+                IncidentKind::FrostyGoopRegisterTamper {
+                    start_register,
+                    count,
+                } => {
+                    // Compromised trusted Engineering WS writes holding registers outside learned 0..=20 bounds
+                    for i in 0..(*count).max(1) {
+                        tx_id = tx_id.wrapping_add(1).max(1);
+                        let reg = start_register.saturating_add(i);
+                        let val: u16 = 2650; // 265.0 C dangerous heating setpoint
+                        let wr = mbap_frame(
+                            tx_id,
+                            1,
+                            &[
+                                0x06,
+                                (reg >> 8) as u8,
+                                (reg & 0xFF) as u8,
+                                (val >> 8) as u8,
+                                (val & 0xFF) as u8,
+                            ],
+                        );
+                        eng_flow.c2s(&mut pcap, inc_ts, 110_000 + u32::from(i) * 5_000, &wr)?;
+                        eng_flow.s2c(&mut pcap, inc_ts, 112_000 + u32::from(i) * 5_000, &wr)?;
+                        state.apply_plc1_register_write(reg, val);
+                    }
+                    // Step physics so OvenOverTemp alarm visibly triggers
+                    state.step(30, &mut rng);
+                }
+                IncidentKind::PlcConnectionExhaustion { flow_count } => {
+                    // Misconfigured client opens N distinct short-lived TCP sockets to PLC-1 in 2 seconds
+                    for i in 0..(*flow_count).max(1) {
+                        let port = ephemeral_port.wrapping_add(i);
+                        let mut f = TcpSimFlow::open(
+                            &mut pcap,
+                            inc_ts + i64::from(i / 6),
+                            100_000 + u32::from(i % 6) * 50_000,
+                            MAC_G3_GW,
+                            MAC_PLC1_MODBUS,
+                            IP_G3_GW,
+                            port,
+                            IP_PLC1,
+                            502,
+                            110_000 + u32::from(i) * 1_000,
+                        )?;
+                        tx_id = tx_id.wrapping_add(1).max(1);
+                        let rd = mbap_frame(tx_id, 1, &[0x03, 0x00, 0x00, 0x00, 0x04]);
+                        f.c2s(
+                            &mut pcap,
+                            inc_ts + i64::from(i / 6),
+                            105_000 + u32::from(i % 6) * 50_000,
+                            &rd,
+                        )?;
+                        f.close(
+                            &mut pcap,
+                            inc_ts + i64::from(i / 6),
+                            110_000 + u32::from(i % 6) * 50_000,
+                        )?;
+                    }
+                    ephemeral_port = ephemeral_port.wrapping_add(*flow_count);
+                }
+                IncidentKind::ContractorShadowLaptop => {
+                    // Unapproved contractor laptop plugs directly into Cell A L2 (10.10.1.99) for read-only polling
+                    let mut laptop = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_CONTRACTOR,
+                        MAC_PLC1_MODBUS,
+                        IP_CONTRACTOR,
+                        ephemeral_port,
+                        IP_PLC1,
+                        502,
+                        140_000,
+                    )?;
+                    for i in 0..3u16 {
+                        tx_id = tx_id.wrapping_add(1).max(1);
+                        let rd = mbap_frame(tx_id, 1, &[0x03, 0x00, 0x00, 0x00, 0x05]);
+                        laptop.c2s(&mut pcap, inc_ts, 110_000 + u32::from(i) * 20_000, &rd)?;
+                    }
+                    laptop.close(&mut pcap, inc_ts + 1, 10_000)?;
+                }
+                IncidentKind::PipedreamMultiProtoSweep => {
+                    // Stage A: Modbus/TCP FC 43 MEI reconnaissance
+                    let mut pd_mb = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        100_000,
+                        MAC_PIPEDREAM,
+                        MAC_PLC1_MODBUS,
+                        IP_PIPEDREAM,
+                        ephemeral_port,
+                        IP_PLC1,
+                        502,
+                        150_000,
+                    )?;
+                    tx_id = tx_id.wrapping_add(1).max(1);
+                    let mei = mbap_frame(tx_id, 1, &[0x2B, 0x0E, 0x01, 0x00]);
+                    pd_mb.c2s(&mut pcap, inc_ts, 105_000, &mei)?;
+                    pd_mb.close(&mut pcap, inc_ts, 110_000)?;
+
+                    // Stage B: OPC UA SecurityPolicy#None + cleartext WriteRequest
+                    let mut pd_opc = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        200_000,
+                        MAC_PIPEDREAM,
+                        MAC_OPCUA_SRV,
+                        IP_PIPEDREAM,
+                        ephemeral_port.wrapping_add(1),
+                        IP_OPCUA,
+                        4840,
+                        152_000,
+                    )?;
+                    let mut opc_stream = Vec::new();
+                    opc_stream.extend_from_slice(&encode_hel("opc.tcp://10.10.1.30:4840"));
+                    opc_stream.extend_from_slice(&encode_opn(
+                        77,
+                        "http://opcfoundation.org/UA/SecurityPolicy#None",
+                        None,
+                        None,
+                    ));
+                    opc_stream.extend_from_slice(&encode_msg_cleartext(
+                        77,
+                        1,
+                        2,
+                        10,
+                        673,
+                        &[0x01, 0x02],
+                    ));
+                    opc_stream.extend_from_slice(&encode_clo(77, 1));
+                    pd_opc.c2s(&mut pcap, inc_ts, 205_000, &opc_stream)?;
+                    pd_opc.close(&mut pcap, inc_ts, 210_000)?;
+
+                    // Stage C: Siemens S7comm RequestDownload probe
+                    let mut pd_s7 = TcpSimFlow::open(
+                        &mut pcap,
+                        inc_ts,
+                        300_000,
+                        MAC_PIPEDREAM,
+                        MAC_PLC2_S7,
+                        IP_PIPEDREAM,
+                        ephemeral_port.wrapping_add(2),
+                        IP_PLC2,
+                        102,
+                        154_000,
+                    )?;
+                    pd_s7.c2s(
+                        &mut pcap,
+                        inc_ts,
+                        305_000,
+                        &encode_s7_job(7, &[0x1A, 0x00], &[]),
+                    )?;
+                    pd_s7.close(&mut pcap, inc_ts, 310_000)?;
+                    ephemeral_port = ephemeral_port.wrapping_add(3);
                 }
             }
 

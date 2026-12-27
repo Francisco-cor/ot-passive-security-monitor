@@ -54,6 +54,18 @@ pub enum IncidentKind {
     BacnetTamperAndReinit,
     /// Attack (T0855): Malformed Modbus MBAP protocol_id + invalid coil value.
     MalformedModbusTraffic,
+    /// Attack (FrostyGoop S1165 / Oldsmar AA21-042A): Compromised trusted workstation writes
+    /// Modbus holding registers outside the learned baseline range (`R-MOD-010`).
+    FrostyGoopRegisterTamper { start_register: u16, count: u16 },
+    /// Operational fault (Siemens S7-1200 / Modbus 4–16 socket limit): Misconfigured poller opens
+    /// rapid distinct TCP flows exhausting the PLC connection table (`R-MOD-011`).
+    PlcConnectionExhaustion { flow_count: u16 },
+    /// Operational fault (Shadow OT / SANS/Dragos): Unapproved contractor laptop plugs directly
+    /// into Cell A L2 subnet and performs read-only Modbus polling (`R-MOD-006` + inventory diff).
+    ContractorShadowLaptop,
+    /// Attack (PIPEDREAM / INCONTROLLER AA22-103A, S1045): Modular cross-protocol sweep across
+    /// Modbus/TCP FC 43, OPC UA `SecurityPolicy#None`, and Siemens S7comm (`R-OPC-001` + `R-MOD-006` + `R-S7-001`).
+    PipedreamMultiProtoSweep,
 }
 
 impl IncidentKind {
@@ -65,7 +77,9 @@ impl IncidentKind {
             Self::PlcLatencySpike { .. }
             | Self::AccidentalItScan { .. }
             | Self::SpanPacketLossGap
-            | Self::HmiRetryStorm { .. } => EventCategory::OperationalFault,
+            | Self::HmiRetryStorm { .. }
+            | Self::PlcConnectionExhaustion { .. }
+            | Self::ContractorShadowLaptop => EventCategory::OperationalFault,
             _ => EventCategory::CyberAttack,
         }
     }
@@ -75,17 +89,19 @@ impl IncidentKind {
             Self::ApprovedMaintenanceWrite { .. }
             | Self::TransientPlcBusyException
             | Self::PlcLatencySpike { .. } => None,
-            Self::AccidentalItScan { .. } => Some("R-MOD-006"),
+            Self::AccidentalItScan { .. } | Self::ContractorShadowLaptop => Some("R-MOD-006"),
             Self::SpanPacketLossGap => Some("R-MOD-008"),
             Self::HmiRetryStorm { .. } => Some("R-MOD-007"),
+            Self::PlcConnectionExhaustion { .. } => Some("R-MOD-011"),
             Self::BacnetWhoIsDiscovery => Some("R-BAC-001"),
             Self::ModbusDiscoveryFc43 => Some("R-MOD-002"),
             Self::UnauthorizedModbusWrite { .. } => Some("R-MOD-001"),
             Self::WriteOutsideChangeWindow { .. } => Some("R-MOD-004"),
+            Self::FrostyGoopRegisterTamper { .. } => Some("R-MOD-010"),
             Self::G3GatewayCompromiseWrite { .. } => Some("R-G3-001"),
             Self::ModbusRemoteRestartFc08 => Some("R-MOD-003"),
             Self::ModbusFloodDos { .. } => Some("R-MOD-007"),
-            Self::OpcUaInsecureNoneWrite => Some("R-OPC-001"),
+            Self::OpcUaInsecureNoneWrite | Self::PipedreamMultiProtoSweep => Some("R-OPC-001"),
             Self::OpcUaDeprecatedAndCertSwap => Some("R-OPC-002"),
             Self::S7ProgramDownloadAndStop => Some("R-S7-001"),
             Self::EnipWriteTagAndReset => Some("R-ENIP-001"),
@@ -102,15 +118,21 @@ impl IncidentKind {
             | Self::SpanPacketLossGap => None,
             Self::AccidentalItScan { .. }
             | Self::ModbusDiscoveryFc43
-            | Self::BacnetWhoIsDiscovery => Some("T0846"),
+            | Self::BacnetWhoIsDiscovery
+            | Self::ContractorShadowLaptop
+            | Self::PipedreamMultiProtoSweep => Some("T0846"),
             Self::UnauthorizedModbusWrite { .. }
             | Self::G3GatewayCompromiseWrite { .. }
             | Self::MalformedModbusTraffic => Some("T0855"),
-            Self::WriteOutsideChangeWindow { .. } => Some("T0836"),
+            Self::WriteOutsideChangeWindow { .. } | Self::FrostyGoopRegisterTamper { .. } => {
+                Some("T0836")
+            }
             Self::ModbusRemoteRestartFc08
             | Self::EnipWriteTagAndReset
             | Self::BacnetTamperAndReinit => Some("T0816"),
-            Self::ModbusFloodDos { .. } | Self::HmiRetryStorm { .. } => Some("T0814"),
+            Self::ModbusFloodDos { .. }
+            | Self::HmiRetryStorm { .. }
+            | Self::PlcConnectionExhaustion { .. } => Some("T0814"),
             Self::OpcUaInsecureNoneWrite | Self::OpcUaDeprecatedAndCertSwap => Some("T0830"),
             Self::S7ProgramDownloadAndStop => Some("T0843"),
         }
