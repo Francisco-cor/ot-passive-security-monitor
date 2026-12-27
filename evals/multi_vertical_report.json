@@ -1,0 +1,73 @@
+{
+  "version": "3.0.0-multi-vertical",
+  "compiler": "rustc 1.96.0 (release)",
+  "vertical_evaluations_24h": {
+    "automotive-mx": {
+      "profile": "profiles/automotive-mx/profile.yaml",
+      "region": "MX",
+      "sector": "automotive_discrete_manufacturing",
+      "protocols": ["modbus_tcp", "opcua", "s7comm", "ethernet_ip", "profinet_dcp", "remote_access"],
+      "packets": 11911,
+      "events_decoded": 11657,
+      "observed_assets": 10,
+      "total_incidents": 11,
+      "normal_zero_fp_cases": 3,
+      "security_threat_alerts": 19,
+      "operational_health_alerts": 2,
+      "false_positives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "physical_alarms": ["Plc2Stopped", "Plc3Stopped"],
+      "cpu_time_ms": 40.0
+    },
+    "water-us": {
+      "profile": "profiles/water-us/profile.yaml",
+      "region": "US",
+      "sector": "water_wastewater_utility",
+      "protocols": ["modbus_tcp", "modbus_rtu_tcp", "dnp3", "remote_access"],
+      "packets": 11857,
+      "events_decoded": 11643,
+      "observed_assets": 6,
+      "total_incidents": 9,
+      "normal_zero_fp_cases": 3,
+      "security_threat_alerts": 17,
+      "operational_health_alerts": 1,
+      "false_positives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "physical_alarms": ["PressOverPressure", "OvenOverTemp"],
+      "wall_clock_ms": 20.0,
+      "throughput_kpps": 592.9
+    },
+    "datacenter-bms-us": {
+      "profile": "profiles/datacenter-bms-us/profile.yaml",
+      "region": "US",
+      "sector": "datacenter_bms_epms",
+      "protocols": ["bacnet_ip", "modbus_tcp", "opcua", "remote_access"],
+      "packets": 11813,
+      "events_decoded": 11626,
+      "observed_assets": 6,
+      "total_incidents": 9,
+      "normal_zero_fp_cases": 2,
+      "security_threat_alerts": 13,
+      "operational_health_alerts": 2,
+      "false_positives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "physical_alarms": ["Plc1Stopped", "ChillerOutOfSpec"],
+      "wall_clock_ms": 20.0,
+      "throughput_kpps": 590.7
+    }
+  },
+  "stress_8_protocols": {
+    "soak_1m_kpps": 1446.8,
+    "soak_1m_events_per_sec_k": 1374.6,
+    "soak_1m_peak_ooo_bytes": 3072,
+    "oom_attack_kpps": 253.9,
+    "oom_attack_cap_respected": true,
+    "fuzz_storm_calls": 5500000,
+    "fuzz_storm_elapsed_ms": 176.4,
+    "fuzz_storm_throughput_mfps": 31.18,
+    "fuzz_storm_panics": 0
+  }
+}

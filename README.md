@@ -6,7 +6,7 @@
 [![IEC 62443](https://img.shields.io/badge/IEC%2062443-3--2%20%2F%203--3-0ea5e9.svg)](config/iec62443_plant.yaml)
 [![MITRE ATT&CK for ICS](https://img.shields.io/badge/MITRE%20ATT%26CK-ICS-ef4444.svg)](config/rules/modbus_default.yaml)
 
-**Sensor pasivo de seguridad industrial escrito en Rust seguro (edición 2024)** que escucha tráfico de redes de control desde un TAP pasivo o puerto espejo (SPAN), rearma flujos TCP con memoria estrictamente acotada, decodifica **Modbus/TCP, OPC UA, Siemens S7comm, Rockwell EtherNet/IP (CIP) y BACnet/IP** en *zero-copy*, construye inventario pasivo con identificación de fabricante por OUI MAC, evalúa líneas base por zona, reglas **MITRE ATT&CK for ICS** y zonas/conduits **IEC 62443-3-2**, exporta hallazgos **OCSF** a un SIEM con spool persistente en disco e incluye un **gemelo digital de planta industrial (`ot-plant-sim`)** y una **consola web de flota (`ot-fleet-server`)**.
+**Sensor pasivo de seguridad industrial escrito en Rust seguro (edición 2024)** con **arquitectura híbrida generalista + módulos verticales enchufables (`--profile`)**: escucha tráfico de redes de control desde un TAP pasivo o puerto espejo (SPAN), rearma flujos TCP con memoria estrictamente acotada, decodifica **9 protocolos OT/ICS** en *zero-copy* (**Modbus/TCP, Modbus RTU-over-TCP, OPC UA con inspección X.509, Siemens S7comm, Rockwell EtherNet/IP CIP, BACnet/IP profundo, DNP3 IEEE 1815, PROFINET DCP L2 `0x8892` y accesos remotos VNC/RDP/TeamViewer**), separa alertas en **dos planos (`security_threat` vs. `operational_health`)** con **Liveness Watchdog pasivo**, evalúa reglas **MITRE ATT&CK for ICS** y zonas/conduits **IEC 62443-3-2**, exporta **OCSF + `/metrics` Prometheus** e incluye un **gemelo digital multi-vertical (`ot-plant-sim`)** y consola de flota (`ot-fleet-server`).
 
 > **Principio inviolable:** Este sensor **nunca transmite paquetes** hacia la red industrial monitoreada ni opera en línea (inline / IPS).
 
@@ -27,9 +27,10 @@ Todas las cifras provienen de ejecuciones reales y reproducibles en este reposit
 | **Cobertura Modbus V1.1b3 + Oráculo `sawp-modbus 0.14`** | **100 % (19/19 FCs públicos) · 0 discrepancias** | [`docs/differential_triage.md`](docs/differential_triage.md) |
 | **Stress 1,000,000 paquetes (256 flujos, 10 % ruido TCP + `PilotEngine`)** | **1,737 kpps (1.65 M ev/s) · pico OOO 3 KiB** | [`evals/stress_report.json`](evals/stress_report.json) |
 | **Ataque adversarial OOM (200k segs OOO sin FIN en 2,000 flujos)** | **254 kpps · techo 256 KiB respetado al byte** | [`evals/stress_report.json`](evals/stress_report.json) |
-| **Tormenta de fuzzing (4,000,000 llamadas corruptas en los 5 parsers)** | **50.87 M llamadas/s · 0 pánicos** | [`evals/stress_report.json`](evals/stress_report.json) |
+| **Evaluación Multi-Vertical 3×24 h (`automotive-mx`, `water-us`, `datacenter-bms-us`)** | **0 FP · Recall 1.00 · Precisión 1.00 en los 3 rubros** | [`evals/multi_vertical_report.json`](evals/multi_vertical_report.json) |
+| **Tormenta de fuzzing (8 protocolos OT, 5,500,000 llamadas corruptas)** | **31.18 M llamadas/s · 0 pánicos** | [`evals/multi_vertical_report.json`](evals/multi_vertical_report.json) |
 | **Carga viva multiproceso (32 clientes TCP/UDP/HTTP simultáneos)** | **10,646 req/s · P99 3.25 ms · 0 errores** | [`evals/stress_report.json`](evals/stress_report.json) |
-| **Suite total del workspace (12 crates)** | **64/64 pruebas verdes · 0 warnings clippy** | `cargo test --workspace` |
+| **Suite total del workspace (12 crates + 3 perfiles verticales)** | **72/72 pruebas verdes · 0 warnings clippy** | `cargo test --workspace` |
 
 ---
 
@@ -73,12 +74,15 @@ flowchart LR
 
 | Protocolo | Puerto / Transporte | Qué decodifica (zero-copy, `#![forbid(unsafe_code)]`) | Detecciones y Técnicas ATT&CK |
 |---|---|---|---|
-| **Modbus/TCP** | TCP `502` (+ DPI) | 100 % de los 19 FCs públicos V1.1b3, excepciones, `MBAP` estricto, correlación Request↔Response (latencia + spoofing), rango de registros base (`R-MOD-010`) y agotamiento de sockets TCP (`R-MOD-011`) | `T0855`, `T0836`, `T0846`, `T0888`, `T0816`, `T0814`, `T0856` + `R-G3-001` (escritura desde gateway de solo lectura) |
-| **OPC UA** | TCP `4840` (+ DPI) | Transporte binario UACP (`HEL`, `ACK`, `ERR`, `RHE`, `OPN`, `MSG`, `CLO`), política criptográfica, huella SHA-256 de certificado y servicios en claro (`Read`/`Write`/`Call`) | `T0830` (`SecurityMode None`, `Basic128Rsa15`, `Basic256`, cambio de certificado), `T0846`, `T0855`, `T0836` |
+| **Modbus/TCP & RTU-over-TCP** | TCP `502`, `4001`, `5001` (+ DPI) | 100 % de los 19 FCs públicos V1.1b3, excepciones, `MBAP` estricto + túnel serial **Modbus RTU-over-TCP (CRC-16 `0x4B37`)** sin falsos positivos en gateways Moxa NPort, rango de registros (`R-MOD-010`) y agotamiento de sockets (`R-MOD-011`) | `T0855`, `T0836`, `T0846`, `T0888`, `T0816`, `T0814`, `T0856` + `R-G3-001` |
+| **OPC UA** | TCP `4840` (+ DPI) | Transporte binario UACP (`HEL`..`CLO`), política criptográfica, huella SHA-256, **inspección ASN.1 DER X.509 (`NotBefore`/`NotAfter` → `R-HLTH-002`)** y servicios en claro (`Read`/`Write`/`Call`) | `T0830` (`None`, `Basic128Rsa15`, `Basic256`, cambio de cert), `T0846`, `T0855`, `T0836` + salud operativa X.509 |
 | **Siemens S7comm** | TCP `102` (+ DPI) | TPKT + COTP + S7 (`ReadVar`, `WriteVar`, `RequestDownload`, `DownloadBlock`, `PlcControl`, `PlcStop`) | `T0843` (Program Download), `T0816` (PLC Stop), `T0858`, `T0836` |
+| **PROFINET DCP (L2)** | EtherType `0x8892` (+ 802.1Q VLAN) | Tramas L2 `Hello` (`0xFEFC`), `Get`/`Set` (`0xFEFD`), `Identify` (`0xFEFE`) con padding impar; distingue `Control/Response` (`0x05/0x04`) benigno vs. `Set NameOfStation`, `Set IP`, `FactoryReset (0x05/0x05)` y `ResetToFactory (0x05/0x06)` | `R-PN-001` (`T0846`, `T0836`, `T0816`) |
 | **Rockwell EtherNet/IP (CIP)** | TCP `44818` (+ DPI) | Encapsulation + CPF + servicios CIP (`ReadTag`, `WriteTag`, `ReadModifyWriteTag`, `Reset`, `Start`, `Stop`) | `T0836` (WriteTag), `T0816` (Reset/Stop) |
-| **BACnet/IP (HVAC/BMS)** | UDP `47808` | BVLC + NPDU + APDU (`ReadProperty`, `WriteProperty`, `ReinitializeDevice`, `DeviceCommunicationControl`, `Who-Is`) | `T0816` (ReinitializeDevice), `T0813` (DeviceCommsControl), `T0836`, `T0846` |
-| **IEC 62443-3-2** | Inter-zona | Zonas, subnets CIDR, conduits permitidos, obligatoriedad de cifrado y prohibición de escrituras | `T0886` (`R-IEC-001`: conduit no definido, protocolo prohibido, tráfico sin cifrar, escritura en conduit read-only) |
+| **DNP3 (IEEE 1815)** | TCP `20000` (+ firma `0x0564`) | Data Link + **CRC-16/DNP (`0xEA82`)** + Transport (`FIR`/`FIN`) + Application (`READ`, `WRITE`, `SELECT`, `OPERATE`, `DIRECT_OPERATE`, `COLD_RESTART`, `WARM_RESTART`, `STOP_APPL`, `DISABLE_UNSOLICITED`) | `R-DNP3-001` (`T0855`, `T0836`, `T0816`, `T0813`) |
+| **BACnet/IP Profundo (BMS)** | UDP `47808` | BVLC + **BBMD (`Write-BDT 0x01`, `Register-Foreign-Device 0x05`, `Forwarded-NPDU 0x04` IP origen)** + NPDU + APDU + **ASN.1 `WriteProperty` Priority (`1–16`) y `NULL` Relinquish** | `R-BAC-001`, **`R-BAC-002`** (BBMD Hijack `T0830`), **`R-BAC-003`** (secuestro *Life Safety* Priority 1–2 `T0836`/`T0813`) |
+| **Acceso Remoto IT→OT** | TCP `5900..5909` (`RFB `), `3389`, `5938` | Detección pasiva de sesiones VNC, RDP y TeamViewer entrando a zonas OT (caso Oldsmar / CISA `AA25-343A`) | `R-REM-001` (`T0886`) |
+| **Salud Operativa & IEC 62443** | Plano `operational_health` + Inter-zona | **Liveness Watchdog pasivo (`R-HLTH-001`)** ante silencio de PLC/RTU, expiración X.509 (`R-HLTH-002`), *Health-Gated* SPAN (`R-HLTH-003`), zonas/conduits IEC 62443-3-2 (`R-IEC-001`) | `T0813`, `T0886` + separación estricta OT vs. SOC |
 
 > Sobre incidentes industriales reales (FrostyGoop, PIPEDREAM, Oldsmar, Unitronics, Stuxnet, TRITON) y fallas operativas documentadas (NIST SP 800-82, CISA `ICSA-19-106-03`, límites de sockets PLC, contratistas *shadow OT*, OPC UA y SPAN vs. TAP), consulta el catálogo completo en [`docs/real_world_ot_events_catalog.md`](docs/real_world_ot_events_catalog.md). Sobre el compromiso entre **visibilidad y cifrado en OPC UA**, consulta [`docs/reports/opcua-visibility-vs-encryption.md`](docs/reports/opcua-visibility-vs-encryption.md).
 
@@ -121,7 +125,17 @@ La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hid
 | Ataque (Impacto) | BACnet `WriteProperty` + `ReinitializeDevice` | `R-BAC-001` + `R-IEC-001` | `T0836` / `T0816` | **TP** | **`BmsCommsDisabled` + `ChillerOutOfSpec`** |
 | Ataque (Impacto) | Modbus FC `0x08` Restart + Malformados + DoS Flood | `R-MOD-003`, `008`, `007` | `T0816` / `T0855` / `T0814` | **TP** | **`Plc1Stopped`** |
 
-### 2. Microbenchmarks de Parser y Rearmado TCP (`criterion 0.8.2`)
+### 2. Módulos Verticales Enchufables (`--profile` · Evaluación 3×24 h Verificada)
+
+Un mismo núcleo agnóstico se adapta dinámicamente a cada industria cargando su paquete en [`profiles/`](profiles/) ([`evals/multi_vertical_report.json`](evals/multi_vertical_report.json)):
+
+| Perfil (`--profile`) | Región / Rubro | Protocolos clave | Paquetes (24 h) | Alertas `SecurityThreat` | Alertas `OperationalHealth` | FP | Recall | Throughput (`--release`) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| [`automotive-mx`](profiles/automotive-mx/profile.yaml) | **MX** · Automotriz (Estampado/Soldadura/Pintura) | PROFINET DCP `0x8892`, S7, ENIP, OPC UA (X.509), Modbus | `11,911` | `19` (`R-PN-001`, `R-MOD-010`, `R-S7-001`, `R-ENIP-001`, PIPEDREAM) | `2` (`R-HLTH-002` cert 10d, `R-MOD-011` sockets) | **0** | **1.00** | `298 kpps` (CPU) |
+| [`water-us`](profiles/water-us/profile.yaml) | **US** · Agua y Saneamiento (WWS) | Modbus/TCP, **RTU-over-TCP (Moxa)**, **DNP3**, **VNC/RFB** | `11,857` | `17` (`R-REM-001` Oldsmar VNC, `R-MOD-010` NaOH, `R-DNP3-001`) | `1` (`R-HLTH-001` silencio RTU Watchdog) | **0** | **1.00** | **593 kpps** |
+| [`datacenter-bms-us`](profiles/datacenter-bms-us/profile.yaml) | **US** · Data Center BMS & EPMS | **BACnet/IP profundo (BBMD + Priority 1)**, Modbus UPS/PDU | `11,813` | `13` (`R-BAC-002` BBMD Hijack, `R-BAC-003` Life Safety P1, UPS) | `2` (`R-HLTH-001` Watchdog, `R-HLTH-003` SPAN gap) | **0** | **1.00** | **591 kpps** |
+
+### 3. Microbenchmarks de Parser y Rearmado TCP (`criterion 0.8.2`)
 
 | Benchmark | Latencia media | Throughput |
 |---|---:|---:|
@@ -131,7 +145,7 @@ La simulación ejecuta física acoplada de 4 procesos industriales (**Prensa hid
 | `tcp_reassembly/in_order_1000_segments` | **19.71 µs** | **50.73 M segs/s** |
 | `tcp_reassembly/out_of_order_pairs_1000_segments` | **68.84 µs** | **14.53 M segs/s** |
 
-### 3. Batería de Estrés y Resiliencia Adversarial (`ot_stress`, `--release`)
+### 4. Batería de Estrés y Resiliencia Adversarial (`ot_stress`, `--release`)
 
 Reporte completo en [`evals/stress_report.json`](evals/stress_report.json) y [`docs/benchmarks.md`](docs/benchmarks.md):
 
@@ -139,12 +153,12 @@ Reporte completo en [`evals/stress_report.json`](evals/stress_report.json) y [`d
 |---|---|---:|---|
 | **Soak 1M paquetes multiflujo** | `1,000,000` pkts · `256` flujos · 10 % ruido TCP + `PilotEngine` completo | **1,737 kpps** (`1.65 M ev/s`) | `peak_ooo = 3 KiB` · `599 KB` retrans deduplicados · 0 pánicos |
 | **Ataque adversarial OOM / Slowloris** | `200,000` segs OOO con huecos sin `FIN` en `2,000` flujos (techo 512 flujos / 256 KiB) | **254 kpps** | **Techo respetado al byte (`262,144 B`)** · `199,488` evicciones · `994` huecos reportados |
-| **Tormenta de fuzzing (5 protocolos)** | `4,000,000` llamadas corruptas/mutadas (Modbus, OPC UA, S7, ENIP, BACnet) | **50.87 M llamadas/s** | **0 pánicos · 0 bloqueos** (`78.6 ms` totales) |
+| **Tormenta de fuzzing (8 protocolos OT)** | `5,500,000` llamadas corruptas/mutadas (Modbus, RTU-TCP, OPC UA, S7, ENIP, BACnet, DNP3, PROFINET DCP) | **31.18 M llamadas/s** | **0 pánicos · 0 bloqueos** (`176.4 ms` totales) |
 | **Carga viva multiproceso TCP/UDP/HTTP** | `32` clientes (`16,000` Modbus RT + `800` OPC UA/S7/ENIP/BACnet + `200` HTTP) | **10,646 req/s** | **0 errores** · P50 `3.00 ms` · P95 `3.15 ms` · P99 `3.25 ms` |
 
 > También incluye [`scripts/stress_two_node.sh`](scripts/stress_two_node.sh) para ejecutar la prueba de carga distribuida entre 2 nodos reales por SSH/LAN (clona, compila `--release` y levanta el gemelo + `ot-fleet-server` en el nodo remoto y lo bombardea desde el nodo local).
 
-### 4. Compuerta de Evaluación de 5 Escenarios Etiquetados (F4 · [`evals/REPORT.md`](evals/REPORT.md))
+### 5. Compuerta de Evaluación de 5 Escenarios Etiquetados (F4 · [`evals/REPORT.md`](evals/REPORT.md))
 
 | Escenario | ATT&CK for ICS | Corridas | Precisión | Recall | MTTD |
 |---|---|---:|---:|---:|---:|
@@ -173,6 +187,7 @@ crates/
   plant-sim/      # #![forbid(unsafe_code)] · gemelo digital de planta (física, .pcap 24h/72h, servidores OT vivos e inyector HTTP)
   cli/            # #![forbid(unsafe_code)] · binario `ot-monitor` (modo raw paralelo, modo piloto multiprotocolo y modo shadow)
 config/           # Reglas YAML, registro aprobado, ventanas de cambio, modelo IEC 62443 y guiones 24h/72h
+profiles/         # Módulos verticales enchufables (`automotive-mx`, `water-us`, `datacenter-bms-us`) cargables con `--profile`
 deploy/           # systemd endurecido (CAP_NET_RAW), Dockerfile musl, docker-compose.lab.yml, NIC sin IP y chrony NTS
 docs/             # ADRs (401–404), benchmarks, triage diferencial, runbooks e informe técnico OPC UA
 evals/            # Reportes versionados (`latest_report.json`, `digital_twin_report.json`, `REPORT.md`)
@@ -185,31 +200,26 @@ tests/fixtures/   # Capturas `.pcap` deterministas (segmentación 2/3, multi-PDU
 ## Inicio Rápido
 
 ```bash
-# 1. Ejecutar toda la suite (64 pruebas: unitarias, proptest, sawp-modbus, evals F4, piloto E2E 5 protocolos,
-#    gemelo digital 24h + soak 72h, stress 102k segs y API de fleet-server)
+# 1. Ejecutar toda la suite (72 pruebas: unitarias, proptest 8 protocolos, sawp-modbus, evals F4, piloto E2E,
+#    gemelo digital 24h + soak 72h + 3 verticales 24h, stress 102k segs, Prometheus /metrics y API de fleet-server)
 cargo test --workspace
 
 # 2. Verificar formato y lint estricto
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 3. Simular 24 horas completas de planta a .pcap + truth.jsonl (< 1 s) y analizarlas con ot-monitor
+# 3. Ejecutar cualquier módulo vertical en 1 comando (`automotive-mx`, `water-us` o `datacenter-bms-us`)
 cargo run --release -p ot-plant-sim -- \
   --mode pcap \
-  --timeline config/plant_timeline_24h.yaml \
-  --out-pcap /tmp/plant_24h.pcap \
-  --out-truth /tmp/plant_24h.truth.jsonl
+  --timeline profiles/water-us/timeline_24h.yaml \
+  --out-pcap /tmp/water_24h.pcap \
+  --out-truth /tmp/water_24h.truth.jsonl
 
 cargo run --release -p ot-monitor -- \
-  --pcap /tmp/plant_24h.pcap \
-  --detect \
-  --registry config/registry_lab.yaml \
-  --baseline config/baseline_cell_a.yaml \
-  --rules config/rules/modbus_default.yaml \
-  --change-windows config/change_windows.yaml \
-  --iec62443 config/iec62443_plant.yaml \
-  --alerts-out /tmp/g4-alerts.jsonl \
-  --inventory-out /tmp/g4-inventory.json
+  --pcap /tmp/water_24h.pcap \
+  --profile water-us \
+  --alerts-out /tmp/water-alerts.jsonl \
+  --inventory-out /tmp/water-inventory.json
 
 # 4. Modo shadow / calibración (primera semana de piloto: aprende inventario y línea base con 0 alertas al SOC)
 cargo run --release -p ot-monitor -- \
@@ -271,3 +281,4 @@ cargo run --release -p ot-plant-sim --bin ot_stress -- all-local
 | `v2.2.0-verified-benchmarks` | Escenarios ampliados (excepción `ServerDeviceBusy`, tormenta HMI, BACnet `Who-Is`, soak continuo 72 h / 53.7k paquetes a 667–828 kpps) y reporte completo de resultados en `README.md`. |
 | `v2.3.0-stress-verified` | Binario `ot_stress` (soak 1M pkts a 1.74 Mpps, ataque OOM acotado al byte, fuzz-storm 4M llamadas, estrés vivo 32 clientes TCP/UDP/HTTP a 10.6k req/s) y script de prueba distribuida 2 nodos por SSH ([`scripts/stress_two_node.sh`](scripts/stress_two_node.sh)). |
 | `v2.4.0-real-world-scenarios` | Catálogo de incidentes reales OT/ICS y fallas operativas ([`docs/real_world_ot_events_catalog.md`](docs/real_world_ot_events_catalog.md)), reglas `R-MOD-010` (`address_out_of_baseline`) y `R-MOD-011` (`connection_exhaustion`), y escenarios emulados de FrostyGoop, PIPEDREAM, agotamiento de sockets PLC y laptop de contratista *Shadow OT* (24 eventos / 0 FP / Recall 1.00). |
+| `v3.0.0-multi-vertical` | Arquitectura híbrida generalista + módulos verticales enchufables (`--profile`), 2 planos de alerta (`SecurityThreat` vs. `OperationalHealth`), *Liveness Watchdog* (`R-HLTH-001`), inspección X.509 OPC UA (`R-HLTH-002`), *Health-Gated* SPAN (`R-HLTH-003`), 4 nuevos decoders/extensiones zero-copy (**DNP3**, **PROFINET DCP L2**, **Modbus RTU-over-TCP**, **BACnet BBMD + Life Safety Priority 1**, **VNC/RDP/TeamViewer**), `/metrics` Prometheus y 3 perfiles verificados 24 h (**`automotive-mx`**, **`water-us`**, **`datacenter-bms-us`** — 0 FP, Recall 1.00, 72/72 pruebas). |
