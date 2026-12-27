@@ -31,6 +31,15 @@ pub enum RuleCondition {
     MalformedTraffic,
     /// Any write originating from a host whose approved role is `ReadOnlyGateway` (G3 cross-check).
     WriteFromReadOnlyGateway,
+    /// Modbus operation targeting register/coil addresses outside the learned `ZoneBaseline` bounds
+    /// (catches FrostyGoop / compromised-HMI setpoint tampering even from trusted peers).
+    AddressOutOfBaseline {
+        #[serde(default = "default_true")]
+        writes_only: bool,
+    },
+    /// Distinct TCP flow burst targeting a single PLC within a sliding window
+    /// (catches PLC TCP socket-table exhaustion, 4–16 concurrent connections, or scan sweeps).
+    ConnectionExhaustion { max_flows: usize, window_secs: i64 },
 }
 
 /// Declarative YAML detection rule mapped to MITRE ATT&CK for ICS.
@@ -201,6 +210,42 @@ impl RuleSet {
                     }],
                     condition: RuleCondition::WriteFromReadOnlyGateway,
                 },
+                DetectionRule {
+                    id: "R-MOD-010".to_owned(),
+                    title: "Modbus write targeting register/coil address outside learned baseline"
+                        .to_owned(),
+                    severity: Severity::High,
+                    enabled: true,
+                    attacks: vec![
+                        AttackMapping {
+                            technique_id: "T0836".to_owned(),
+                            technique_name: "Modify Parameter".to_owned(),
+                            tactic: "Impair Process Control".to_owned(),
+                        },
+                        AttackMapping {
+                            technique_id: "T0855".to_owned(),
+                            technique_name: "Unauthorized Command Message".to_owned(),
+                            tactic: "Impair Process Control".to_owned(),
+                        },
+                    ],
+                    condition: RuleCondition::AddressOutOfBaseline { writes_only: true },
+                },
+                DetectionRule {
+                    id: "R-MOD-011".to_owned(),
+                    title: "PLC TCP connection table exhaustion / rapid distinct flow burst"
+                        .to_owned(),
+                    severity: Severity::High,
+                    enabled: true,
+                    attacks: vec![AttackMapping {
+                        technique_id: "T0814".to_owned(),
+                        technique_name: "Denial of Service".to_owned(),
+                        tactic: "Inhibit Response Function".to_owned(),
+                    }],
+                    condition: RuleCondition::ConnectionExhaustion {
+                        max_flows: 8,
+                        window_secs: 10,
+                    },
+                },
             ],
         }
     }
@@ -224,6 +269,8 @@ pub struct RuleEngine {
     /// Track active flood cooldown so a 200-packet burst emits crisp alerts rather than spamming per packet.
     last_volume_alert_secs: BTreeMap<IpAddr, i64>,
     last_exception_alert_secs: BTreeMap<(IpAddr, IpAddr), i64>,
+    flow_windows: BTreeMap<IpAddr, VecDeque<(i64, String)>>,
+    last_conn_exhaust_alert_secs: BTreeMap<IpAddr, i64>,
 }
 
 impl RuleEngine {
@@ -243,6 +290,8 @@ impl RuleEngine {
             volume_windows: BTreeMap::new(),
             last_volume_alert_secs: BTreeMap::new(),
             last_exception_alert_secs: BTreeMap::new(),
+            flow_windows: BTreeMap::new(),
+            last_conn_exhaust_alert_secs: BTreeMap::new(),
         }
     }
 
@@ -471,6 +520,73 @@ impl RuleEngine {
                             rule.severity,
                             rule.attacks.clone(),
                         ));
+                    }
+                }
+                RuleCondition::AddressOutOfBaseline { writes_only } => {
+                    if is_request
+                        && ev.malformed.is_none()
+                        && (!*writes_only || ev.op == Operation::Write)
+                        && let Some(range) = ev.address_range
+                        && let Some(zb) = baseline
+                        && let Some(pair) = zb.find_pair(src_ip, dst_ip)
+                        && !ZoneBaseline::address_within_baseline(pair, range)
+                    {
+                        decision.alerts.push(OcsfAlert::from_event(
+                            ev,
+                            &rule.id,
+                            &rule.title,
+                            format!(
+                                "Modbus address range {}..={} from {src_ip} to {dst_ip} exceeds learned baseline {:?}..={:?}",
+                                range.start,
+                                range.start.saturating_add(range.count).saturating_sub(1),
+                                pair.min_address,
+                                pair.max_address
+                            ),
+                            rule.severity,
+                            rule.attacks.clone(),
+                        ));
+                    }
+                }
+                RuleCondition::ConnectionExhaustion {
+                    max_flows,
+                    window_secs,
+                } => {
+                    if is_request {
+                        let q = self.flow_windows.entry(dst_ip).or_default();
+                        while let Some((front_ts, _)) = q.front() {
+                            if ev.ts.secs - *front_ts > *window_secs {
+                                q.pop_front();
+                            } else {
+                                break;
+                            }
+                        }
+                        if !q.iter().any(|(_, fid)| fid == &ev.flow_id) {
+                            let cap = (*max_flows).saturating_mul(4).max(64);
+                            if q.len() >= cap {
+                                q.pop_front();
+                            }
+                            q.push_back((ev.ts.secs, ev.flow_id.clone()));
+                        }
+                        let cooled = self
+                            .last_conn_exhaust_alert_secs
+                            .get(&dst_ip)
+                            .is_none_or(|&t| ev.ts.secs - t >= *window_secs);
+                        if q.len() >= *max_flows && cooled {
+                            self.last_conn_exhaust_alert_secs.insert(dst_ip, ev.ts.secs);
+                            decision.alerts.push(OcsfAlert::from_event(
+                                ev,
+                                &rule.id,
+                                &rule.title,
+                                format!(
+                                    "{} distinct TCP flows opened to PLC {dst_ip} within {}s (threshold={})",
+                                    q.len(),
+                                    window_secs,
+                                    max_flows
+                                ),
+                                rule.severity,
+                                rule.attacks.clone(),
+                            ));
+                        }
                     }
                 }
             }

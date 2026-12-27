@@ -369,6 +369,72 @@ fn positive_and_negative_checks_for_all_modbus_rules() {
             .iter()
             .any(|a| a.rule_id == "R-MOD-008")
     );
+
+    // 11. R-MOD-010: FrostyGoop / compromised-WS write outside learned baseline register bounds (0..=20)
+    //     MUST alert even INSIDE the approved maintenance window (1_700_003_600..1_700_007_200)!
+    let oob_write = make_event(
+        1_700_005_100,
+        ENG_IP,
+        PLC_IP,
+        Direction::Request,
+        0x06,
+        Operation::Write,
+        Some(AddressRange::new(400, 1)),
+    );
+    let d_oob = engine.evaluate(&oob_write);
+    assert!(
+        d_oob.alerts.iter().any(|a| a.rule_id == "R-MOD-010"),
+        "R-MOD-010 must catch out-of-baseline register write even inside change window: {:?}",
+        d_oob.alerts
+    );
+
+    // Negative for R-MOD-011: 20 requests on the SAME flow_id must NOT trigger ConnectionExhaustion
+    for i in 0..20 {
+        let same_flow = make_event(
+            1_700_050_000 + (i / 10),
+            GW_IP,
+            PLC_IP,
+            Direction::Request,
+            0x03,
+            Operation::Read,
+            Some(AddressRange::new(0, 10)),
+        );
+        assert!(
+            !engine
+                .evaluate(&same_flow)
+                .alerts
+                .iter()
+                .any(|a| a.rule_id == "R-MOD-011"),
+            "repeated requests on a single persistent flow must not trigger R-MOD-011"
+        );
+    }
+
+    // 12. R-MOD-011: 9 distinct TCP flows opened to PLC within 5 seconds -> ConnectionExhaustion alert!
+    let mut conn_exhaust_fired = false;
+    for i in 0..9 {
+        let mut distinct_flow = make_event(
+            1_700_060_000 + (i / 5),
+            GW_IP,
+            PLC_IP,
+            Direction::Request,
+            0x03,
+            Operation::Read,
+            Some(AddressRange::new(0, 10)),
+        );
+        distinct_flow.flow_id = format!("flw_exhaust_{i:04}");
+        if engine
+            .evaluate(&distinct_flow)
+            .alerts
+            .iter()
+            .any(|a| a.rule_id == "R-MOD-011")
+        {
+            conn_exhaust_fired = true;
+        }
+    }
+    assert!(
+        conn_exhaust_fired,
+        "R-MOD-011 PLC TCP connection exhaustion must fire when >= 8 distinct flows open in 10s"
+    );
 }
 
 #[test]

@@ -109,3 +109,31 @@ rules:
         tactic: Impair Process Control
     condition:
       type: write_from_read_only_gateway
+
+  - id: R-MOD-010
+    title: Modbus write targeting register/coil address outside learned baseline
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0836
+        technique_name: Modify Parameter
+        tactic: Impair Process Control
+      - technique_id: T0855
+        technique_name: Unauthorized Command Message
+        tactic: Impair Process Control
+    condition:
+      type: address_out_of_baseline
+      writes_only: true
+
+  - id: R-MOD-011
+    title: PLC TCP connection table exhaustion / rapid distinct flow burst
+    severity: high
+    enabled: true
+    attacks:
+      - technique_id: T0814
+        technique_name: Denial of Service
+        tactic: Inhibit Response Function
+    condition:
+      type: connection_exhaustion
+      max_flows: 8
+      window_secs: 10
